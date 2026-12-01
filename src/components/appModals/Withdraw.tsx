@@ -44,11 +44,17 @@ type WithdrawalQuoteResponse = BaseApiResponse & {
 
 type WithdrawStep = 'form' | 'quote'
 
-// Minimum/maximum/fee are runtime settings an operator can change; this is
-// just the documented default so the form can validate before round-tripping
-// to the server. It's corrected from the server's own AMOUNT_BELOW_MINIMUM
-// response the moment one comes back.
-const DEFAULT_MIN_WITHDRAWAL_MINOR = 100000 // ₦1,000
+// The minimum withdrawal is a backend setting an operator can change, and the
+// API only reveals it by rejecting an amount (AMOUNT_BELOW_MINIMUM with
+// `minimum`, kobo). The form keeps no minimum of its own: the debounced quote
+// applies the server's, and its rejection is shown under the amount.
+const belowMinimum = (error: unknown): string | null => {
+  if (!isAxiosError(error)) return null
+  const data = error.response?.data
+  return data?.code === 'AMOUNT_BELOW_MINIMUM' && data?.minimum != null
+    ? String(data.minimum)
+    : null
+}
 
 const Withdraw = ({
   open,
@@ -68,9 +74,6 @@ const Withdraw = ({
   const [withdrawalId, setWithdrawalId] = useState('')
   const [step, setStep] = useState<WithdrawStep>('form')
   const [quote, setQuote] = useState<WithdrawalQuoteResponse | null>(null)
-  const [minWithdrawalMinor, setMinWithdrawalMinor] = useState(
-    DEFAULT_MIN_WITHDRAWAL_MINOR,
-  )
   const [pendingWithdrawal, setPendingWithdrawal] = useState<{
     amount: string
     paymentMethodId: string
@@ -131,6 +134,9 @@ const Withdraw = ({
   }
 
   const navigate = useNavigate()
+
+  const minimumMessage = (minimumKobo: string) =>
+    `Minimum withdrawal is ${formatCurrency(toMajorUnits(minimumKobo), wallet?.currency)}`
 
   // No verification below the threshold (₦500,000 unless the server says
   // otherwise); at or above it, phone, email and ID (KYC). The server
@@ -211,12 +217,10 @@ const Withdraw = ({
             )
             return
           }
-          if (errorData?.code === 'AMOUNT_BELOW_MINIMUM' && errorData?.minimum) {
-            const minimum = Number(errorData.minimum)
-            setMinWithdrawalMinor(minimum)
-            setAmountError(
-              `Minimum withdrawal is ${formatCurrency(toMajorUnits(minimum), wallet?.currency)}`,
-            )
+          const minimum = belowMinimum(error)
+          if (minimum) {
+            handleBackToForm()
+            setAmountError(minimumMessage(minimum))
           }
           showWarningToast(errorData?.message)
         } else {
@@ -243,12 +247,10 @@ const Withdraw = ({
             showVerificationRequired(errorData)
             return
           }
-          if (errorData?.code === 'AMOUNT_BELOW_MINIMUM' && errorData?.minimum) {
-            const minimum = Number(errorData.minimum)
-            setMinWithdrawalMinor(minimum)
-            setAmountError(
-              `Minimum withdrawal is ${formatCurrency(toMajorUnits(minimum), wallet?.currency)}`,
-            )
+          const minimum = belowMinimum(error)
+          if (minimum) {
+            handleBackToForm()
+            setAmountError(minimumMessage(minimum))
           }
           showWarningToast(errorData?.message)
         } else {
@@ -261,19 +263,21 @@ const Withdraw = ({
   // Only winnings can be withdrawn; deposits have to be bet first.
   const winningBalance = withdrawableBalance(wallet)
 
-  // Statutory charges (NRC, State Regulator, SantiBet commission) for the
-  // amount typed, once it's past the minimum. Debounced: the quote endpoint is
-  // rate-limited. The backend leaves `deductions` out while the charges are
+  // Fee, statutory charges (NRC, State Regulator, SantiBet commission) and
+  // the server's minimum for the amount typed. Debounced: the quote endpoint
+  // is rate-limited. The backend leaves `deductions` out while the charges are
   // switched off, and then nothing extra shows.
   const [debouncedAmount] = useDebounce(amount, 500)
   const debouncedNumeric = Number(debouncedAmount)
   const chargesKobo =
-    open &&
-    debouncedNumeric > 0 &&
-    toMinorUnits(debouncedNumeric) >= minWithdrawalMinor
+    open && debouncedNumeric > 0
       ? String(toMinorUnits(debouncedNumeric))
       : null
-  const { data: chargesQuote } = useWithdrawalQuote(chargesKobo)
+  const { data: chargesQuote, error: chargesError } =
+    useWithdrawalQuote(chargesKobo)
+  // The quote turned this amount down as below the minimum (kobo).
+  const quoteMinimum =
+    amount === debouncedAmount ? belowMinimum(chargesError) : null
   // The hook keeps the last quote while the next loads: only trust one for
   // the amount on screen.
   const quoteForAmount =
@@ -307,10 +311,8 @@ const Withdraw = ({
       setAmountError('Enter a valid amount')
       return null
     }
-    if (toMinorUnits(numeric) < minWithdrawalMinor) {
-      setAmountError(
-        `Minimum withdrawal is ${formatCurrency(toMajorUnits(minWithdrawalMinor), wallet?.currency)}`,
-      )
+    if (quoteMinimum) {
+      setAmountError(minimumMessage(quoteMinimum))
       return null
     }
     if (numeric > winningBalance) {
@@ -560,7 +562,9 @@ const Withdraw = ({
                 setServerCheck(null)
               }}
               onBlur={() => {}}
-              errors={amountError}
+              errors={
+                amountError || (quoteMinimum ? minimumMessage(quoteMinimum) : '')
+              }
             />
             {needsVerification && !amountError && (
               <div className='-mt-2 flex flex-col gap-1.5 rounded-lg bg-warning/10 px-3 py-2.5 text-xs text-black'>
