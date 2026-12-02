@@ -1,0 +1,421 @@
+import { useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
+import { useCookies } from 'react-cookie'
+import { Button } from '../globals/Button'
+import ConfirmationModal from '../globals/ConfirmationModal'
+import SuspendedHint from '../globals/SuspendedHint'
+import TeamLogo from '../markets/TeamLogo'
+import SportsOrderRow, { SportsFillSplit } from './SportsOrderRow'
+import { Line, Notice, SlipTabs, StakeField } from './SlipParts'
+import { useSantiBetQuery } from '../../data_layer/utils'
+import {
+  BOOK_POLL_MS,
+  useCancelSportsExchangeOrder,
+  usePlaceSportsExchangeOrder,
+  useSportsExchangeOrders,
+} from '../../data_layer/house'
+import useAuthNavigate from '../../hooks/useAuthNavigate'
+import useAccountSuspended from '../../hooks/useAccountSuspended'
+import { useOddsFormat } from '../../hooks/useOddsFormat'
+import { formatCurrency, spendableBalance, toMinorUnits } from '../../utils/functions'
+import { formatMinor } from '../../utils/exchange'
+import { betError, oddsSubLabel, snapOdds, stepOdds, suspensionText } from '../../utils/house'
+import { findTeam } from '../../utils/marketDisplay'
+import { randomId } from '../../utils/deviceFingerprint'
+import { showSuccessToast, showWarningToast } from '../../utils/toastUtils'
+import { KYC_PATH } from '../../utils/authRedirect'
+import type { UiMarket } from '../../types/market.types'
+import type { WalletBalance } from '../../types/wallet.types'
+import type {
+  BackLay,
+  MarketBookView,
+  SportsExchangeOrder,
+} from '../../types/house.types'
+
+interface SportsExchangeSlipProps {
+  market: UiMarket
+  book: MarketBookView
+  selectedOutcomeId?: string
+  side: BackLay
+  onSelect: (outcomeId: string, side: BackLay) => void
+}
+
+/** Odds to start from: the best on offer for that side, else the reference. */
+const startOdds = (book: MarketBookView, outcomeId: string | undefined, side: BackLay) => {
+  const ex = book.outcomes.find((o) => o.outcomeId === outcomeId)?.exchange
+  const best = side === 'BACK' ? ex?.bestBack.odds : ex?.bestLay.odds
+  if (best && Number(best) > 1) return Number(best)
+  const ref = ex?.referenceProbability
+  return ref && ref > 0 ? snapOdds(1 / ref) : 2
+}
+
+/**
+ * Back or lay a sports outcome against other customers, at odds the customer
+ * chooses. What matches now is a bet with fixed terms; the rest waits (or is
+ * cancelled) and isn't a bet until it matches. A lay holds its liability.
+ */
+const SportsExchangeSlip = ({
+  market,
+  book,
+  selectedOutcomeId,
+  side,
+  onSelect,
+}: SportsExchangeSlipProps) => {
+  const navigate = useNavigate()
+  const authNavigate = useAuthNavigate()
+  const { format } = useOddsFormat()
+  const [cookies] = useCookies(['token'])
+  const isSignedIn = !!cookies?.token
+  const suspended = useAccountSuspended()
+
+  const outcome =
+    book.outcomes.find((o) => o.outcomeId === selectedOutcomeId) ?? book.outcomes[0]
+  const open = book.status === 'OPEN' && book.buyEnabled
+
+  const [tab, setTab] = useState<'slip' | 'mine'>('slip')
+  const [amount, setAmount] = useState('')
+  const [tif, setTif] = useState<'GTC' | 'IOC'>('GTC')
+  const [error, setError] = useState<{ code: string | null; message: string } | null>(null)
+  const [lastOrder, setLastOrder] = useState<SportsExchangeOrder | null>(null)
+  const [toCancel, setToCancel] = useState<SportsExchangeOrder | null>(null)
+  const idemKey = useRef<string | null>(null)
+
+  // Odds per selection + side; reset to the book's best when either changes.
+  const key = `${outcome?.outcomeId}:${side}`
+  const [oddsFor, setOddsFor] = useState(() => ({
+    key,
+    text: startOdds(book, outcome?.outcomeId, side).toFixed(2),
+  }))
+  if (oddsFor.key !== key) {
+    setOddsFor({ key, text: startOdds(book, outcome?.outcomeId, side).toFixed(2) })
+  }
+  const odds = Number(oddsFor.text) || 0
+  const setOdds = (n: number) => setOddsFor({ key, text: n.toFixed(2) })
+
+  const { data: wallet } = useSantiBetQuery<WalletBalance>({
+    path: '/wallet',
+    queryKey: ['/wallet', {}],
+    enabled: isSignedIn,
+  })
+  const cash = spendableBalance(wallet)
+  const { mutateAsync: place, isPending } = usePlaceSportsExchangeOrder()
+  const { mutateAsync: cancel, isPending: cancelling } = useCancelSportsExchangeOrder()
+  const { orders } = useSportsExchangeOrders({
+    status: 'all',
+    limit: 50,
+    enabled: isSignedIn,
+    refetchMs: BOOK_POLL_MS * 2,
+  })
+  const mine = orders.filter((o) => o.bookId === book.bookId)
+
+  const stake = Number(amount) || 0
+  const back = side === 'BACK'
+  const liability = back ? stake : stake * (odds - 1)
+  const winAmount = back ? stake * (odds - 1) : stake
+  const short = isSignedIn && wallet != null && liability > cash
+  const oddsValid = odds > 1 && odds <= 100
+  const blocked = !open
+    ? suspensionText(book.suspensionReason)
+    : !oddsValid
+      ? 'Enter odds above 1.00'
+      : stake <= 0
+        ? 'Enter a stake'
+        : null
+
+  const submit = async () => {
+    if (!isSignedIn) return authNavigate('/signin')
+    if (short) return navigate('/account-wallet')
+    if (!outcome || blocked) return
+    setError(null)
+    idemKey.current ??= `slip-${randomId()}`
+    try {
+      const order = await place({
+        bookId: book.bookId,
+        outcomeId: outcome.outcomeId,
+        side,
+        odds: odds.toFixed(2),
+        stake: String(toMinorUnits(stake)),
+        idempotencyKey: idemKey.current,
+        timeInForce: tif,
+      })
+      idemKey.current = null
+      setLastOrder(order)
+      setAmount('')
+      const matched = Number(order.matchedStakeMinor)
+      showSuccessToast(
+        order.status === 'FILLED'
+          ? `${back ? 'Backed' : 'Laid'} ${order.outcome} at ${Number(order.limitOdds).toFixed(2)} · fully matched`
+          : matched > 0
+            ? `Part matched (${formatMinor(matched)}) · the rest ${tif === 'GTC' ? 'waits for a match' : 'was cancelled'}`
+            : tif === 'GTC'
+              ? 'Order placed · waiting for a match'
+              : 'Nothing matched at your odds',
+      )
+    } catch (err) {
+      const e = betError(err, 'Unable to place this bet')
+      if (e.code) idemKey.current = null
+      setError({ code: e.code, message: e.message })
+    }
+  }
+
+  const handleCancel = async () => {
+    if (!toCancel) return
+    try {
+      await cancel(toCancel.orderId)
+      showSuccessToast('Unmatched part cancelled; your money is back')
+      setToCancel(null)
+    } catch (err) {
+      showWarningToast(betError(err, 'Unable to cancel').message)
+    }
+  }
+
+  const bestHere = side === 'BACK' ? outcome?.exchange?.bestBack : outcome?.exchange?.bestLay
+
+  return (
+    <div className='flex flex-col gap-3'>
+      <SlipTabs
+        value={tab}
+        onChange={setTab}
+        slipCount={stake > 0 ? 1 : 0}
+        mineCount={mine.length}
+      />
+
+      {tab === 'mine' ? (
+        <div className='flex flex-col gap-2 rounded-2xl border border-border bg-card p-4'>
+          {!isSignedIn ? (
+            <p className='py-6 text-center text-sm text-neutral-10'>
+              Sign in to see your Exchange bets.
+            </p>
+          ) : mine.length === 0 ? (
+            <p className='py-6 text-center text-sm text-neutral-10'>
+              No Exchange bets on this market yet.
+            </p>
+          ) : (
+            mine.map((o) => (
+              <SportsOrderRow key={o.orderId} order={o} onCancel={setToCancel} compact />
+            ))
+          )}
+        </div>
+      ) : (
+        <div className='flex flex-col gap-4 rounded-2xl border border-border bg-card p-4'>
+          {/* Selection */}
+          <div className='flex flex-col gap-2'>
+            <div>
+              <p className='text-sm font-bold text-black'>{market.title}</p>
+              <p className='text-xs text-neutral-10'>Exchange · matched with other customers</p>
+            </div>
+            <div className='grid grid-cols-2 gap-1 rounded-lg bg-white p-1'>
+              {(['BACK', 'LAY'] as const).map((s) => (
+                <button
+                  key={s}
+                  type='button'
+                  onClick={() => outcome && onSelect(outcome.outcomeId, s)}
+                  className={`rounded-md py-1.5 text-xs font-bold transition-colors ${
+                    side === s
+                      ? s === 'BACK'
+                        ? 'bg-success text-white'
+                        : 'bg-error text-white'
+                      : 'text-neutral-10 hover:text-black'
+                  }`}
+                >
+                  {s === 'BACK' ? 'Back (it happens)' : 'Lay (it doesn’t)'}
+                </button>
+              ))}
+            </div>
+            <div className='flex flex-col gap-1 rounded-xl bg-white p-2'>
+              {book.outcomes.map((o) => {
+                const active = o.outcomeId === outcome?.outcomeId
+                return (
+                  <button
+                    key={o.outcomeId}
+                    type='button'
+                    onClick={() => onSelect(o.outcomeId, side)}
+                    className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left text-sm font-semibold transition-colors ${
+                      active
+                        ? back
+                          ? 'border-success bg-market-success text-success'
+                          : 'border-error bg-market-error text-error'
+                        : 'border-transparent text-black hover:bg-hover/50'
+                    }`}
+                  >
+                    <TeamLogo team={findTeam(market.teams, o.label)} size={20} />
+                    <span className='min-w-0 flex-1 truncate'>{o.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {!open && <Notice>{suspensionText(book.suspensionReason)}.</Notice>}
+
+          {/* Odds */}
+          <div className='flex items-center justify-between gap-3'>
+            <span className='text-sm font-medium text-black'>
+              Your odds
+              <span className='block text-[11px] font-normal text-neutral-10'>
+                {bestHere?.odds
+                  ? `Best now ${Number(bestHere.odds).toFixed(2)}`
+                  : 'Nothing on offer yet'}
+              </span>
+            </span>
+            <div className='flex items-center gap-1.5'>
+              <button
+                type='button'
+                aria-label='Lower odds'
+                onClick={() => setOdds(stepOdds(odds, -1))}
+                className='h-9 w-9 rounded-lg bg-white text-lg font-bold text-black hover:bg-hover'
+              >
+                −
+              </button>
+              <div className='flex w-24 flex-col items-center rounded-lg bg-white py-1'>
+                <input
+                  type='text'
+                  inputMode='decimal'
+                  value={oddsFor.text}
+                  onChange={(e) =>
+                    setOddsFor({ key, text: e.target.value.replace(/[^\d.]/g, '') })
+                  }
+                  onBlur={() => oddsValid && setOdds(snapOdds(odds))}
+                  aria-label='Odds'
+                  className='w-full bg-transparent text-center text-sm font-bold text-black outline-none'
+                />
+                <span className='text-[10px] text-neutral-10'>{oddsSubLabel(odds, format)}</span>
+              </div>
+              <button
+                type='button'
+                aria-label='Raise odds'
+                onClick={() => setOdds(stepOdds(odds, 1))}
+                className='h-9 w-9 rounded-lg bg-white text-lg font-bold text-black hover:bg-hover'
+              >
+                +
+              </button>
+            </div>
+          </div>
+
+          <StakeField
+            label={back ? 'Stake' : 'Backer’s stake'}
+            value={amount}
+            onChange={(v) => {
+              setError(null)
+              setAmount(v)
+            }}
+            available={isSignedIn ? cash : null}
+            invalid={short}
+          />
+
+          <div className='grid grid-cols-2 gap-1 rounded-lg bg-white p-1'>
+            {(
+              [
+                ['GTC', 'Keep unmatched waiting'],
+                ['IOC', 'Cancel unmatched'],
+              ] as const
+            ).map(([v, text]) => (
+              <button
+                key={v}
+                type='button'
+                onClick={() => setTif(v)}
+                className={`rounded-md py-1.5 text-[11px] font-semibold transition-colors ${
+                  tif === v ? 'bg-hover text-black' : 'text-neutral-10 hover:text-black'
+                }`}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+
+          {/* Breakdown */}
+          <div className='flex flex-col gap-1.5 text-sm'>
+            {!back && (
+              <Line
+                label='Your liability'
+                value={stake > 0 && oddsValid ? formatCurrency(liability) : '-'}
+                hint='Held now. You lose this if it happens.'
+              />
+            )}
+            <Line
+              label='Charges'
+              value='On profit only'
+              hint='Itemised on each matched part of your bet.'
+            />
+            <div className='mt-1 flex flex-col gap-1 border-t border-border/60 pt-2'>
+              <Line
+                label='Potential payout'
+                value={
+                  stake > 0 && oddsValid ? formatCurrency(liability + winAmount) : '-'
+                }
+                hint={`If it ${back ? 'happens' : 'doesn’t happen'}, before charges.`}
+                big
+              />
+              <Line
+                label='Potential profit'
+                value={stake > 0 && oddsValid ? formatCurrency(winAmount) : '-'}
+                tone='text-success'
+                big
+              />
+            </div>
+          </div>
+
+          {short && <Notice>Not enough funds for this {back ? 'stake' : 'liability'}.</Notice>}
+          {error && (
+            <Notice tone='error'>
+              {error.message}
+              {error.code === 'KYC_REQUIRED' && (
+                <button
+                  type='button'
+                  className='ml-1 font-semibold underline'
+                  onClick={() => navigate(KYC_PATH)}
+                >
+                  Verify now
+                </button>
+              )}
+            </Notice>
+          )}
+
+          <Button
+            type='button'
+            text={
+              !isSignedIn
+                ? 'Sign in to bet'
+                : short
+                  ? 'Add funds'
+                  : (blocked ??
+                    `Place Bet (${back ? 'Back' : 'Lay'} ${outcome?.label ?? ''})`)
+            }
+            variation='primary'
+            size='large'
+            className='w-full shrink-0'
+            loading={isPending}
+            disabled={(isSignedIn && suspended) || (isSignedIn && !short && blocked != null)}
+            onClick={submit}
+          />
+          {isSignedIn && suspended && <SuspendedHint className='-mt-2 text-center' />}
+
+          {lastOrder && (
+            <div className='flex flex-col gap-2 rounded-lg bg-white p-3'>
+              <span className='text-xs font-semibold text-black'>Your last bet</span>
+              <SportsFillSplit order={lastOrder} />
+              {lastOrder.fills.flatMap((f) => f.charges).length > 0 && (
+                <span className='text-xs text-neutral-10'>
+                  Pays {formatMinor(lastOrder.netPayoutMinor)} after charges if it{' '}
+                  {lastOrder.side === 'BACK' ? 'wins' : 'loses'}.
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      <ConfirmationModal
+        open={Boolean(toCancel)}
+        title='Cancel the unmatched part?'
+        description='Matched bets stand. The money held for the unmatched part comes back now.'
+        confirmText='Cancel unmatched'
+        isConfirming={cancelling}
+        onClose={() => setToCancel(null)}
+        onConfirm={handleCancel}
+      />
+    </div>
+  )
+}
+
+export default SportsExchangeSlip

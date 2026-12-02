@@ -236,7 +236,7 @@ export const isPoolMarket = (market: { executionModel?: string | null }) =>
 export type OddsFormat = 'odds' | 'percent'
 
 export const outcomePriceLabel = (
-  market: { executionModel?: string | null },
+  market: { executionModel?: string | null; pricingPolicy?: string | null },
   outcome: {
     cents: number
     price: number
@@ -245,7 +245,8 @@ export const outcomePriceLabel = (
   },
   { format = 'percent' }: { format?: OddsFormat } = {},
 ): string => {
-  if (!isPoolMarket(market)) return formatSharePrice(outcome.cents)
+  // House markets (v3.5) read as odds / chance, like pools; the rest as a share price.
+  if (!isPoolMarket(market) && !market.pricingPolicy) return formatSharePrice(outcome.cents)
   if (format === 'percent') return `${outcome.percent}%`
   return formatOdds(outcomeOdds(outcome))
 }

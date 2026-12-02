@@ -50,6 +50,13 @@ import ShareMarketButton from '../../components/markets/ShareMarketButton'
 import { useSupport } from '../../support/supportContext'
 import type { ChartMode, ChartPoint, UiOutcome } from '../../types/market.types'
 import { useCategoryCrumbs } from '../../hooks/useCategoryCrumbs'
+import useMarketBooks from '../../hooks/useMarketBooks'
+import HouseOutcomesCard from '../../components/house/HouseOutcomesCard'
+import SportsExchangeTable from '../../components/house/SportsExchangeTable'
+import type { BackLay } from '../../types/house.types'
+import BookModeCards, { type BookMode } from '../../components/exchange/BookModeCards'
+import ExchangeTable from '../../components/exchange/ExchangeTable'
+import HowItWorksCard from '../../components/exchange/HowItWorksCard'
 import PageNav from '../../components/globals/PageNav'
 import { useOddsFormat } from '../../hooks/useOddsFormat'
 import OddsFormatMenu from '../../components/markets/OddsFormatMenu'
@@ -75,6 +82,9 @@ const MarketDetail = () => {
   const [userPickedMode, setUserPickedMode] = useState(false)
   // Sports markets take a single bet or a combo leg; null = not picked yet.
   const [sportsMode, setSportsMode] = useState<'single' | 'combo' | null>(null)
+  // Prediction (the usual slip) or the Exchange, where the market has one.
+  const [bookMode, setBookMode] = useState<BookMode | null>(null)
+  const [exchangeSide, setExchangeSide] = useState<BackLay>('BACK')
   const { priceLabel, chanceLabel, format: oddsFormat } = useOddsFormat()
 
   const eventId = searchParams.get('event') ?? undefined
@@ -216,6 +226,11 @@ const MarketDetail = () => {
 
   // A single bet unless the player chooses to add this pick to a combo.
   const activeSportsMode = sportsMode ?? 'single'
+  // House / Prediction / Exchange, from the market's books (first = default).
+  const { house, sportsExchange, legacyExchange, modes } = useMarketBooks(market?.id)
+  const activeBook: BookMode =
+    bookMode && modes.includes(bookMode) ? bookMode : modes[0]
+  const showBookCards = modes.length > 1 || modes[0] === 'house'
 
   const winner = market?.resolvedOutcomeId
     ? market.outcomes.find((o) => o.id === market.resolvedOutcomeId)
@@ -426,6 +441,48 @@ const MarketDetail = () => {
             </div>
           </div>
 
+          <BookModeCards modes={modes} value={activeBook} onChange={setBookMode} />
+          {activeBook === 'house' && house && (
+            <HouseOutcomesCard
+              title={market.title}
+              market={market}
+              book={house}
+              selectedOutcomeId={selectedOutcome?.id}
+              onSelect={setSelectedId}
+            />
+          )}
+          {activeBook === 'exchange' && sportsExchange && (
+            <SportsExchangeTable
+              title={market.title}
+              market={market}
+              book={sportsExchange}
+              selected={
+                selectedOutcome
+                  ? { outcomeId: selectedOutcome.id, side: exchangeSide }
+                  : undefined
+              }
+              onPick={(id, side) => {
+                setSelectedId(id)
+                setExchangeSide(side)
+              }}
+            />
+          )}
+          {activeBook === 'exchange' && legacyExchange && (
+            <ExchangeTable
+              title={market.title}
+              rows={market.outcomes.map((o) => ({
+                key: o.id,
+                label: o.label,
+                team: findTeam(teams, o.label),
+                marketId: market.id,
+                outcomeId: o.id,
+                exchange: legacyExchange,
+              }))}
+              selectedKey={selectedOutcome?.id}
+              onPick={(row) => setSelectedId(row.outcomeId)}
+            />
+          )}
+
           {/* Chart */}
           <div className='flex flex-col gap-3 rounded-2xl border border-border bg-card p-5'>
             <div className='flex flex-wrap items-center justify-between gap-2'>
@@ -568,7 +625,7 @@ const MarketDetail = () => {
             inMultiEvent ? '' : 'lg:sticky lg:top-24'
           }`}
         >
-          {isSportsMarket(market) && (
+          {isSportsMarket(market) && activeBook !== 'exchange' && (
             <div className='flex items-center gap-1 rounded-full bg-hover p-1'>
               {(['single', 'combo'] as const).map((mode) => (
                 <button
@@ -586,13 +643,26 @@ const MarketDetail = () => {
               ))}
             </div>
           )}
-          {isSportsMarket(market) && activeSportsMode === 'combo' ? (
+          {isSportsMarket(market) &&
+          activeBook !== 'exchange' &&
+          activeSportsMode === 'combo' ? (
             <ComboMarketPanel market={marketWithTeams ?? market} />
           ) : (
             <TradePanel
               market={marketWithTeams ?? market}
               selectedOutcome={selectedOutcome}
               onSelectOutcome={(o) => setSelectedId(o.id)}
+              book={activeBook}
+              exchangeSide={exchangeSide}
+              onExchangeSide={setExchangeSide}
+            />
+          )}
+          {showBookCards && (
+            <HowItWorksCard
+              key={activeBook}
+              modes={modes}
+              initial={activeBook}
+              backLay={!!sportsExchange}
             />
           )}
           {inMultiEvent && event && (

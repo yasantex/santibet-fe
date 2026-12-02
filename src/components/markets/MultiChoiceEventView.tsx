@@ -6,10 +6,20 @@ import TradePanel from './TradePanel'
 import MarketInfoTabs from './MarketInfoTabs'
 import { useMarketChart } from '../../data_layer/markets'
 import EventOutcomesChart from './EventOutcomesChart'
+import BookModeCards, { type BookMode } from '../exchange/BookModeCards'
+import ExchangeTable, { type ExchangeTableRow } from '../exchange/ExchangeTable'
+import HowItWorksCard from '../exchange/HowItWorksCard'
+import useMarketBooks from '../../hooks/useMarketBooks'
+import {
+  EXCHANGE_BOOK_POLL_MS,
+  hasExchange,
+  useExchangeMarkets,
+} from '../../data_layer/exchange'
 import ModalComponent from '../globals/ModalComponent'
 import {
   categoryIcon,
   eventMarketLabels,
+  findTeam,
   MARKET_STATUS_LABELS,
   matchResultChoices,
 } from '../../utils/marketDisplay'
@@ -264,6 +274,43 @@ const MultiChoiceEventView = ({
     if (outcome && !isDesktop()) setSheetOpen(true)
   }
 
+  // Which choices have an Exchange book: one call for all of them.
+  const [bookMode, setBookMode] = useState<BookMode | null>(null)
+  const { data: views } = useExchangeMarkets(
+    markets.map((m) => m.id),
+    { refetchMs: bookMode === 'exchange' ? EXCHANGE_BOOK_POLL_MS : false },
+  )
+  const exchangeRows = useMemo<ExchangeTableRow[]>(() => {
+    const byId = new Map(
+      (views ?? []).filter(hasExchange).map((v) => [v.marketId, v]),
+    )
+    const rows = matchChoices
+      ? matchChoices.map((c) => ({ market: c.market, label: c.label }))
+      : markets.map((m) => ({ market: m, label: labels.get(m.id) ?? m.title }))
+    return rows
+      .filter((r) => byId.has(r.market.id) && r.market.yes)
+      .map((r) => ({
+        key: r.market.id,
+        label: r.label,
+        team: findTeam(event.teams, r.label),
+        marketId: r.market.id,
+        outcomeId: r.market.yes!.id,
+        exchange: byId.get(r.market.id),
+      }))
+  }, [views, matchChoices, markets, labels, event.teams])
+  const exchangeOn = exchangeRows.length > 0
+  // The selected choice's own books decide House vs Prediction.
+  const { modes: selectedModes } = useMarketBooks(selectedMarket?.id)
+  const modes: BookMode[] =
+    exchangeOn || selectedModes.includes('exchange')
+      ? [selectedModes[0], 'exchange']
+      : [selectedModes[0]]
+  const activeBook: BookMode =
+    bookMode && modes.includes(bookMode) ? bookMode : modes[0]
+  const selectedOnExchange = exchangeRows.some(
+    (r) => r.marketId === selectedMarket?.id,
+  )
+
   const volume = event.markets.reduce((sum, m) => sum + (m.volume || 0), 0)
   const endDate = formatEndDate(event.closeTime || markets[0]?.closeTime)
 
@@ -279,6 +326,7 @@ const MultiChoiceEventView = ({
           ? { heading: 'Match winner', label: selectedChoice.label }
           : undefined
       }
+      book={activeBook === 'exchange' && !selectedOnExchange ? modes[0] : activeBook}
     />
   )
 
@@ -305,6 +353,8 @@ const MultiChoiceEventView = ({
           </div>
         </div>
 
+        <BookModeCards modes={modes} value={activeBook} onChange={setBookMode} />
+
         <EventOutcomesChart markets={markets} labels={labels} />
 
         <div className='flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border/60 pb-3 text-sm text-neutral-10'>
@@ -321,7 +371,17 @@ const MultiChoiceEventView = ({
           {!matchChoices && <span>{markets.length} markets</span>}
         </div>
 
-        {matchChoices ? (
+        {activeBook === 'exchange' && exchangeOn ? (
+          <ExchangeTable
+            title={matchChoices ? 'Match Winner' : event.title}
+            rows={exchangeRows}
+            selectedKey={selectedMarket?.id}
+            onPick={(row) => {
+              const m = markets.find((x) => x.id === row.marketId)
+              if (m) select(m, m.yes)
+            }}
+          />
+        ) : matchChoices ? (
           <MatchWinnerCard
             choices={matchChoices}
             selectedMarketId={selectedMarket?.id}
@@ -351,8 +411,11 @@ const MultiChoiceEventView = ({
         )}
       </div>
 
-      <aside className='hidden lg:sticky lg:top-24 lg:flex lg:flex-col lg:self-start'>
+      <aside className='hidden lg:sticky lg:top-24 lg:flex lg:flex-col lg:gap-3 lg:self-start'>
         {panel}
+        {(modes.length > 1 || modes[0] === 'house') && (
+          <HowItWorksCard key={activeBook} modes={modes} initial={activeBook} />
+        )}
       </aside>
 
       <ModalComponent
