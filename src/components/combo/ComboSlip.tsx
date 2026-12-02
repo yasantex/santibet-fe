@@ -13,6 +13,9 @@ import {
 import { Button } from '../globals/Button'
 import { MIN_COMBO_LEGS, useComboSlip } from '../../hooks/useComboSlip'
 import { useComboBet, useComboQuote } from '../../data_layer/bets'
+import { houseBook, useHouseMarket, useHouseBookIds } from '../../data_layer/house'
+import HouseSlip from '../house/HouseSlip'
+import HouseComboPanel from '../house/HouseComboPanel'
 import { useMarket } from '../../data_layer/markets'
 import OrderForm from '../markets/OrderForm'
 import useAuthNavigate from '../../hooks/useAuthNavigate'
@@ -140,6 +143,9 @@ const SingleBet = ({
     [fetched, leg.teams],
   )
   const outcome = market?.outcomes.find((o) => o.id === leg.outcomeId)
+  // A House market takes quoted House bets; the legacy form would be refused.
+  const { data: books } = useHouseMarket(leg.marketId)
+  const house = houseBook(books)
 
   return (
     <div className='flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4'>
@@ -169,6 +175,18 @@ const SingleBet = ({
         <p className='text-sm text-neutral-10'>
           We couldn’t load this market. Remove it and try again.
         </p>
+      ) : house ? (
+        <HouseSlip
+          market={market}
+          book={house}
+          selectedOutcomeId={leg.outcomeId}
+          onSelectOutcome={(id) => {
+            const o = market.outcomes.find((x) => x.id === id)
+            if (o) toggle(market, o)
+          }}
+          compact
+          onPlaced={onPlaced}
+        />
       ) : (
         <OrderForm
           market={market}
@@ -231,6 +249,13 @@ const ComboSlip = ({
 
   const stakeNum = Number(stake) || 0
   const enoughLegs = legCount >= minLegs
+
+  // v3.5: combos are House-only on House markets. All House legs → the House
+  // combo; a mix of House and older markets can't be combined.
+  const { ids: houseBookIds } = useHouseBookIds(legs.map((l) => l.marketId))
+  const houseLegs = legs.filter((l) => houseBookIds.get(l.marketId))
+  const allHouse = legs.length >= MIN_COMBO_LEGS && houseLegs.length === legs.length
+  const mixedBooks = houseLegs.length > 0 && houseLegs.length < legs.length
 
   // Server re-pricing of the slip: live leg prices, availability, combined
   // odds and payout. Legs are priced when added, so this is what catches odds
@@ -321,6 +346,10 @@ const ComboSlip = ({
     }
     if (!enoughLegs) {
       setError(`Add at least ${minLegs} selections to place a combo.`)
+      return
+    }
+    if (mixedBooks) {
+      setError('Against the House selections can’t be combined with older markets.')
       return
     }
     const closedLeg = legs.find(
@@ -497,6 +526,18 @@ const ComboSlip = ({
               onClose()
             }}
           />
+        ) : allHouse ? (
+          <HouseComboPanel
+            legs={legs}
+            bookIds={houseBookIds}
+            onRemove={remove}
+            onClear={clear}
+            onPlaced={() => {
+              clear()
+              onClose()
+              navigate('/account-portfolio')
+            }}
+          />
         ) : (
           <>
             {/* Legs */}
@@ -523,6 +564,12 @@ const ComboSlip = ({
                   onRemove={() => remove(leg.outcomeId)}
                 />
               ))}
+              {mixedBooks && (
+                <p className='rounded-lg bg-warning/10 px-3 py-2 text-xs font-medium text-black'>
+                  Against the House selections can’t be combined with selections
+                  from older markets. Remove one kind to continue.
+                </p>
+              )}
               {!enoughLegs && (
                 <p className='rounded-lg bg-hover/50 px-3 py-2 text-xs text-neutral-10'>
                   Add at least {minLegs} selections from different games to place

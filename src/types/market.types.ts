@@ -254,6 +254,9 @@ export interface UiMarket {
   minStakeMinor?: number | null
   /** Lobby feed only; absent on the raw catalogue. */
   executionModel?: ExecutionModel | null
+  /** v3.5: how the House book prices (SPORTS_FEED_ONLY, AI_DYNAMIC,
+   *  POLYMARKET_DYNAMIC); null on legacy markets. */
+  pricingPolicy?: string | null
   /** Filled single bets + combo legs. Lobby feed only. */
   tradeCount?: number | null
   /** The event's bets in the Trending window (`sort=most_bets` only). */
@@ -355,6 +358,8 @@ export interface LobbyMarket {
   /** Minimum stake for this market, in kobo (minor units). */
   minStakeMinor?: number | string | null
   executionModel?: ExecutionModel
+  /** v3.5: set on House markets; null on legacy ones. */
+  pricingPolicy?: string | null
   /** Filled single bets + combo legs on this market. */
   tradeCount?: number
   outcomes: LobbyOutcome[]

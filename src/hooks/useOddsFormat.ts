@@ -1,4 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react'
+import { Cookies } from 'react-cookie'
+import { apiClient } from '../data_layer/utils'
 import {
   chanceLabel as formatChance,
   outcomePriceLabel,
@@ -21,6 +23,28 @@ const read = (): OddsFormat => {
 let current: OddsFormat = read()
 const listeners = new Set<() => void>()
 const notify = () => listeners.forEach((l) => l())
+
+// No choice saved on this device: follow the admin default (house config).
+const hasStoredChoice = () => {
+  try {
+    return localStorage.getItem(STORAGE_KEY) != null
+  } catch {
+    return false
+  }
+}
+if (typeof window !== 'undefined' && !hasStoredChoice()) {
+  apiClient
+    .get<{ defaultOddsFormat?: 'PERCENT' | 'DECIMAL' }>('/house/config')
+    .then(({ data }) => {
+      if (hasStoredChoice()) return
+      const next: OddsFormat = data.defaultOddsFormat === 'DECIMAL' ? 'odds' : 'percent'
+      if (next !== current) {
+        current = next
+        notify()
+      }
+    })
+    .catch(() => {})
+}
 const onStorage = (e: StorageEvent) => {
   if (e.key !== STORAGE_KEY) return
   current = read()
@@ -35,6 +59,20 @@ const subscribe = (listener: () => void) => {
   }
 }
 
+// The account keeps the choice too (`PATCH /auth/me`), so it isn't only per
+// device. Best effort: a failed save leaves the local choice in place.
+const saveToAccount = (next: OddsFormat) => {
+  const token = new Cookies().get('token') as string | undefined
+  if (!token) return
+  apiClient
+    .patch(
+      '/auth/me',
+      { oddsFormat: next === 'odds' ? 'DECIMAL' : 'PERCENT' },
+      { headers: { Authorization: `Bearer ${token}` } },
+    )
+    .catch(() => {})
+}
+
 export const useOddsFormat = () => {
   const format = useSyncExternalStore(subscribe, () => current, () => current)
 
@@ -46,6 +84,7 @@ export const useOddsFormat = () => {
       // Storage blocked: the choice lasts until the page reloads.
     }
     notify()
+    saveToAccount(next)
   }, [])
 
   const priceLabel = useCallback(

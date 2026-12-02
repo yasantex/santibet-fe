@@ -3,8 +3,15 @@ import OrderForm, { type PlacedOrder } from './OrderForm'
 import PredictionSuccessModal from './PredictionSuccessModal'
 import TradeModal, { type TradeSide } from './TradeModal'
 import { MarketPositionRow } from './SellPanel'
+import ExchangePanel from '../exchange/ExchangePanel'
+import HouseSlip from '../house/HouseSlip'
+import SportsExchangeSlip from '../house/SportsExchangeSlip'
+import type { BookMode } from '../exchange/BookModeCards'
 import { useMarketPositions } from '../../data_layer/bets'
+import { BOOK_POLL_MS } from '../../data_layer/house'
+import useMarketBooks from '../../hooks/useMarketBooks'
 import type { UiMarket, UiOutcome } from '../../types/market.types'
+import type { BackLay } from '../../types/house.types'
 
 interface TradePanelProps {
   market: UiMarket
@@ -14,6 +21,12 @@ interface TradePanelProps {
    *  "Match winner" / "Al Ain FC", in place of the market's own question
    *  (see OrderForm's `pickLabel`). Yes/No still picks the side. */
   pick?: { heading: string; label: string }
+  /** Which book to bet on, picked with the page's mode cards. Falls back to
+   *  the market's first mode when it doesn't have that book. */
+  book?: BookMode
+  /** Sports Exchange: back or lay, when the page's table picks it. */
+  exchangeSide?: BackLay
+  onExchangeSide?: (side: BackLay) => void
 }
 
 /**
@@ -26,7 +39,16 @@ const TradePanel = ({
   selectedOutcome,
   onSelectOutcome,
   pick,
+  book,
+  exchangeSide,
+  onExchangeSide,
 }: TradePanelProps) => {
+  const { house, sportsExchange, legacyExchange, modes } = useMarketBooks(market.id, {
+    refetchMs: BOOK_POLL_MS,
+  })
+  const activeBook: BookMode = book && modes.includes(book) ? book : modes[0]
+  const [ownSide, setOwnSide] = useState<BackLay>('BACK')
+  const side = exchangeSide ?? ownSide
   const [placed, setPlaced] = useState<PlacedOrder | null>(null)
   const [trade, setTrade] = useState<{
     side: TradeSide
@@ -42,6 +64,52 @@ const TradePanel = ({
     )
     setPlaced(null)
     setTrade({ side: 'buy', outcome: tradedOutcome })
+  }
+
+  const selectById = (id: string) => {
+    const o = market.outcomes.find((x) => x.id === id)
+    if (o) onSelectOutcome(o)
+  }
+
+  // Against the House: quoted fixed-odds bets (the legacy slip refuses these).
+  if (activeBook === 'house' && house) {
+    return (
+      <HouseSlip
+        market={market}
+        book={house}
+        pickLabel={pick?.label}
+        selectedOutcomeId={outcome?.id}
+        onSelectOutcome={selectById}
+      />
+    )
+  }
+
+  // The Exchange slips are their own cards (Bet slip / My bets).
+  if (activeBook === 'exchange' && sportsExchange) {
+    return (
+      <SportsExchangeSlip
+        market={market}
+        book={sportsExchange}
+        selectedOutcomeId={outcome?.id}
+        side={side}
+        onSelect={(id, s) => {
+          selectById(id)
+          setOwnSide(s)
+          onExchangeSide?.(s)
+        }}
+      />
+    )
+  }
+  if (activeBook === 'exchange' && legacyExchange) {
+    return (
+      <ExchangePanel
+        market={market}
+        exchange={legacyExchange}
+        pickLabel={pick?.label}
+        selectedOutcomeId={outcome?.id}
+        onSelectOutcome={selectById}
+      />
+    )
   }
 
   return (

@@ -211,6 +211,7 @@ export const normalizeLobbyMarket = (
     rules: m.rules,
     minStakeMinor: toMinStakeMinor(m.minStakeMinor),
     executionModel: m.executionModel ?? null,
+    pricingPolicy: m.pricingPolicy ?? null,
     tradeCount: typeof m.tradeCount === 'number' ? m.tradeCount : null,
     outcomes,
     yes,

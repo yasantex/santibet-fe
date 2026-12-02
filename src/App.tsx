@@ -28,6 +28,7 @@ const AccountWallet = lazy(() => import('./pages/account/AccountWallet'))
 const AccountPortfolio = lazy(() => import('./pages/account/AccountPortfolio'))
 const AccountFavorites = lazy(() => import('./pages/account/AccountFavorites'))
 const Orders = lazy(() => import('./pages/Orders'))
+const ResponsibleGambling = lazy(() => import('./pages/ResponsibleGambling'))
 const ReferEarn = lazy(() => import('./pages/ReferEarn'))
 const Leaderboard = lazy(() => import('./pages/Leaderboard'))
 const Rewards = lazy(() => import('./pages/Rewards'))
@@ -123,6 +124,10 @@ function App() {
                 />
                 <Route path='/orders' element={<Orders />} />
                 <Route path='/refer-earn' element={<ReferEarn />} />
+                <Route
+                  path='/responsible-gambling'
+                  element={<ResponsibleGambling />}
+                />
               </Route>
             </Route>
 

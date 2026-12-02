@@ -1,0 +1,612 @@
+import { useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
+import { useCookies } from 'react-cookie'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { ArrowDown01Icon } from '@hugeicons/core-free-icons'
+import { Button } from '../globals/Button'
+import ConfirmationModal from '../globals/ConfirmationModal'
+import SuspendedHint from '../globals/SuspendedHint'
+import TeamLogo from '../markets/TeamLogo'
+import ExchangeOrderBook from './ExchangeOrderBook'
+import { ExchangeOrderRow, ExchangePositionRow, FillBar } from './ExchangeRows'
+import { useSantiBetQuery } from '../../data_layer/utils'
+import {
+  EXCHANGE_BOOK_POLL_MS,
+  useCancelExchangeOrder,
+  useExchangeOrders,
+  useExchangePositions,
+  usePlaceExchangeOrder,
+} from '../../data_layer/exchange'
+import useAuthNavigate from '../../hooks/useAuthNavigate'
+import useAccountSuspended from '../../hooks/useAccountSuspended'
+import { useOddsFormat } from '../../hooks/useOddsFormat'
+import {
+  NAIRA,
+  formatCurrency,
+  sanitizeAmount,
+  spendableBalance,
+  toMinorUnits,
+} from '../../utils/functions'
+import {
+  exchangeError,
+  formatMinor,
+  formatShareMinor,
+  outcomeDisplayPrice,
+  sharePriceLabels,
+} from '../../utils/exchange'
+import { findTeam, outcomeTone, TONE_STYLES } from '../../utils/marketDisplay'
+import { randomId } from '../../utils/deviceFingerprint'
+import { showSuccessToast, showWarningToast } from '../../utils/toastUtils'
+import type { UiMarket } from '../../types/market.types'
+import type { WalletBalance } from '../../types/wallet.types'
+import type {
+  ExchangeMarket,
+  ExchangeOrder,
+  ExchangeTimeInForce,
+} from '../../types/exchange.types'
+
+// Quick stakes, as on the design's slip.
+const QUICK_STAKES = [1000, 5000, 10000, 50000]
+// Prices move in whole naira (1% of a ₦100 share).
+const PRICE_STEP_MINOR = 100
+
+const Line = ({
+  label,
+  value,
+  hint,
+  tone = 'text-black',
+  big,
+}: {
+  label: string
+  value: string
+  hint?: string
+  tone?: string
+  big?: boolean
+}) => (
+  <div className='flex justify-between gap-3'>
+    <span className={big ? `font-medium ${tone}` : 'text-neutral-10'}>
+      {label}
+      {hint && <span className='block text-[11px] font-normal text-placeholder'>{hint}</span>}
+    </span>
+    <span className={`shrink-0 text-right font-bold ${big ? 'text-lg' : ''} ${tone}`}>
+      {value}
+    </span>
+  </div>
+)
+
+interface ExchangePanelProps {
+  market: UiMarket
+  exchange: ExchangeMarket
+  selectedOutcomeId?: string
+  onSelectOutcome: (outcomeId: string) => void
+  /** The result a Yes/No market stands for, e.g. "Gamba Osaka". */
+  pickLabel?: string
+}
+
+/**
+ * The Exchange bet slip (laid out as on the design): the selection with its
+ * price, the most to pay per share, the stake with quick amounts, potential
+ * payout and profit, and Place Bet. "My bets" holds this market's Exchange
+ * positions (with Cash Out) and orders still waiting to match.
+ */
+const ExchangePanel = ({
+  market,
+  exchange,
+  selectedOutcomeId,
+  onSelectOutcome,
+  pickLabel,
+}: ExchangePanelProps) => {
+  const navigate = useNavigate()
+  const authNavigate = useAuthNavigate()
+  const { format } = useOddsFormat()
+  const [cookies] = useCookies(['token'])
+  const isSignedIn = !!cookies?.token
+  const suspended = useAccountSuspended()
+
+  const payoutUnit = Number(exchange.payoutUnitMinor) || 10000
+  const outcomes = exchange.book?.outcomes ?? []
+  const outcome =
+    outcomes.find((o) => o.outcomeId === selectedOutcomeId) ?? outcomes[0]
+  const isOpen = exchange.state === 'TRADING_OPEN'
+
+  // Limit price per share, in kobo. Starts at the best price on offer, else
+  // the reference price; reset when the outcome changes.
+  const startPrice = (outcomeId?: string) => {
+    if (!outcomeId) return payoutUnit / 2
+    const p = Number(outcomeDisplayPrice(exchange, outcomeId).priceMinor) || payoutUnit / 2
+    return clampPrice(Math.round(p / PRICE_STEP_MINOR) * PRICE_STEP_MINOR)
+  }
+  const clampPrice = (p: number) =>
+    Math.min(payoutUnit - PRICE_STEP_MINOR, Math.max(PRICE_STEP_MINOR, p))
+  const [priceFor, setPriceFor] = useState<{ outcomeId?: string; price: number }>(
+    () => ({ outcomeId: outcome?.outcomeId, price: startPrice(outcome?.outcomeId) }),
+  )
+  if (priceFor.outcomeId !== outcome?.outcomeId) {
+    setPriceFor({ outcomeId: outcome?.outcomeId, price: startPrice(outcome?.outcomeId) })
+  }
+  const limitMinor = priceFor.price
+  const setLimit = (p: number) =>
+    setPriceFor({ outcomeId: outcome?.outcomeId, price: clampPrice(p) })
+
+  const [amount, setAmount] = useState('')
+  const [timeInForce, setTimeInForce] = useState<ExchangeTimeInForce>('GTC')
+  const [error, setError] = useState<string | null>(null)
+  const [lastOrder, setLastOrder] = useState<ExchangeOrder | null>(null)
+  const pendingKey = useRef<string | null>(null)
+
+  const { data: wallet } = useSantiBetQuery<WalletBalance>({
+    path: '/wallet',
+    queryKey: ['/wallet', {}],
+    enabled: isSignedIn,
+  })
+  const cash = spendableBalance(wallet)
+
+  const { mutateAsync: placeOrder, isPending } = usePlaceExchangeOrder()
+  const { positions } = useExchangePositions(market.id, {
+    enabled: isSignedIn,
+    refetchMs: EXCHANGE_BOOK_POLL_MS * 2,
+  })
+  const openPositions = positions.filter((p) => p.status === 'OPEN')
+  const { orders: liveOrders } = useExchangeOrders({
+    marketId: market.id,
+    status: 'live',
+    limit: 50,
+    enabled: isSignedIn,
+    refetchMs: EXCHANGE_BOOK_POLL_MS,
+  })
+  const [toCancel, setToCancel] = useState<ExchangeOrder | null>(null)
+  const { mutateAsync: cancelOrder, isPending: cancelling } = useCancelExchangeOrder()
+
+  const amountNum = Number(amount) || 0
+  const shares = limitMinor > 0 ? Math.floor(toMinorUnits(amountNum) / limitMinor) : 0
+  const holdMinor = shares * limitMinor
+
+  // What matches now against shares on offer at or below the limit (each at
+  // its own price), and what's left to wait.
+  const preview = useMemo(() => {
+    let left = shares
+    let costMinor = 0
+    const levels = [...(outcome?.available ?? [])]
+      .filter((l) => Number(l.priceMinor) <= limitMinor)
+      .sort((a, b) => Number(a.priceMinor) - Number(b.priceMinor))
+    for (const l of levels) {
+      if (left <= 0) break
+      const take = Math.min(left, l.quantity)
+      costMinor += take * Number(l.priceMinor)
+      left -= take
+    }
+    return { matchNow: shares - left, costMinor, waits: left }
+  }, [outcome, limitMinor, shares])
+
+  const labelOf = (outcomeId: string) =>
+    outcomes.find((o) => o.outcomeId === outcomeId)?.label ??
+    market.outcomes.find((o) => o.id === outcomeId)?.label
+
+  const tooSmall = amountNum > 0 && shares < 1
+  const short = isSignedIn && wallet != null && holdMinor > toMinorUnits(cash)
+  const blocked = !isOpen
+    ? 'Trading closed'
+    : !outcome
+      ? 'No outcome'
+      : amountNum <= 0
+        ? 'Enter an amount'
+        : tooSmall
+          ? `Min ${formatShareMinor(limitMinor)} for 1 share`
+          : null
+
+  const submit = async () => {
+    if (!isSignedIn) {
+      authNavigate('/signin')
+      return
+    }
+    if (short) {
+      navigate('/account-wallet')
+      return
+    }
+    if (!outcome || blocked) return
+    setError(null)
+    pendingKey.current ??= randomId()
+    try {
+      const order = await placeOrder({
+        marketId: market.id,
+        outcomeId: outcome.outcomeId,
+        side: 'BUY',
+        quantity: shares,
+        limitPriceMinor: String(limitMinor),
+        timeInForce,
+        clientOrderId: pendingKey.current,
+      })
+      pendingKey.current = null
+      setLastOrder(order)
+      setAmount('')
+      showSuccessToast(
+        order.filledQuantity === order.quantity
+          ? `Matched ${order.filledQuantity} ${outcome.label} shares`
+          : order.filledQuantity > 0
+            ? `Matched ${order.filledQuantity} of ${order.quantity} shares · ${order.remainingQuantity} waiting`
+            : order.status === 'OPEN_UNMATCHED'
+              ? `Order placed · waiting for a match`
+              : `Nothing matched at your price`,
+      )
+    } catch (err) {
+      const { code, message } = exchangeError(err, 'Unable to place order')
+      // A refusal is final for this key; a network failure keeps it so a
+      // retry can't fill twice.
+      if (code) pendingKey.current = null
+      setError(message)
+    }
+  }
+
+  const handleCancel = async () => {
+    if (!toCancel) return
+    try {
+      await cancelOrder(toCancel.id)
+      showSuccessToast('Unmatched part cancelled; held funds returned')
+      setToCancel(null)
+    } catch (err) {
+      showWarningToast(exchangeError(err, 'Unable to cancel order').message)
+    }
+  }
+
+  const [tab, setTab] = useState<'slip' | 'mine'>('slip')
+  const [showBook, setShowBook] = useState(false)
+  const priceLabels = sharePriceLabels(limitMinor, payoutUnit, format)
+  const stale =
+    exchange.reference.stale || exchange.unavailableReason === 'STALE_REFERENCE'
+  // Matched shares fill at their own (lower or equal) price; the rest at the limit.
+  const costMinor = preview.costMinor + preview.waits * limitMinor
+  const payoutMinor = shares * payoutUnit
+  const mineCount = openPositions.length + liveOrders.length
+  const selectedIndex = outcomes.findIndex((o) => o.outcomeId === outcome?.outcomeId)
+
+  return (
+    <div className='flex flex-col gap-3'>
+      {/* Bet slip / My bets */}
+      <div className='grid grid-cols-2 gap-1 rounded-xl bg-hover p-1'>
+        {(
+          [
+            ['slip', shares > 0 ? 'Bet slip (1)' : 'Bet slip'],
+            ['mine', mineCount > 0 ? `My bets (${mineCount})` : 'My bets'],
+          ] as const
+        ).map(([value, text]) => (
+          <button
+            key={value}
+            type='button'
+            onClick={() => setTab(value)}
+            className={`rounded-lg py-2 text-sm font-semibold transition-colors ${
+              tab === value ? 'bg-white text-black shadow-sm' : 'text-neutral-10 hover:text-black'
+            }`}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'mine' ? (
+        <div className='flex flex-col gap-3 rounded-2xl border border-border bg-card p-4'>
+          {!isSignedIn ? (
+            <p className='py-6 text-center text-sm text-neutral-10'>
+              Sign in to see your Exchange bets.
+            </p>
+          ) : mineCount === 0 ? (
+            <p className='py-6 text-center text-sm text-neutral-10'>
+              No Exchange bets on this market yet.
+            </p>
+          ) : (
+            <>
+              {openPositions.length > 0 && (
+                <section className='flex flex-col gap-2'>
+                  <span className='text-xs font-semibold text-neutral-10 uppercase'>
+                    Matched shares
+                  </span>
+                  {openPositions.map((p) => (
+                    <ExchangePositionRow key={p.id} position={p} compact />
+                  ))}
+                </section>
+              )}
+              {liveOrders.length > 0 && (
+                <section className='flex flex-col gap-2'>
+                  <span className='text-xs font-semibold text-neutral-10 uppercase'>
+                    Waiting to match · {liveOrders.length}
+                  </span>
+                  {liveOrders.map((o) => (
+                    <ExchangeOrderRow
+                      key={o.id}
+                      order={o}
+                      outcomeLabel={labelOf(o.outcomeId)}
+                      onCancel={setToCancel}
+                      compact
+                    />
+                  ))}
+                </section>
+              )}
+            </>
+          )}
+        </div>
+      ) : (
+        <div className='flex flex-col gap-4 rounded-2xl border border-border bg-card p-4'>
+          {/* Selection */}
+          <div className='flex flex-col gap-2'>
+            <div>
+              <p className='text-sm font-bold text-black'>
+                {pickLabel ? `${pickLabel} – ` : ''}
+                {market.title}
+              </p>
+              <p className='text-xs text-neutral-10'>
+                Exchange · matched with other customers
+              </p>
+            </div>
+            <div className='flex items-center gap-2 rounded-xl bg-white p-2'>
+              <TeamLogo team={findTeam(market.teams, pickLabel ?? outcome?.label ?? '')} size={24} />
+              <div className='flex min-w-0 flex-1 gap-1'>
+                {outcomes.map((o, i) => {
+                  const active = o.outcomeId === outcome?.outcomeId
+                  const tone = outcomeTone(market, o.outcomeId, i)
+                  return (
+                    <button
+                      key={o.outcomeId}
+                      type='button'
+                      onClick={() => {
+                        setError(null)
+                        setLastOrder(null)
+                        onSelectOutcome(o.outcomeId)
+                      }}
+                      className={`min-w-0 flex-1 truncate rounded-lg border px-2 py-1.5 text-xs font-bold uppercase transition-colors ${
+                        active
+                          ? TONE_STYLES[tone].active
+                          : 'border-transparent text-neutral-10 hover:text-black'
+                      }`}
+                    >
+                      {o.label}
+                    </button>
+                  )
+                })}
+              </div>
+              <span
+                className={`shrink-0 rounded-lg px-3 py-1.5 text-base font-bold ${
+                  selectedIndex >= 0
+                    ? TONE_STYLES[outcomeTone(market, outcome!.outcomeId, selectedIndex)].active
+                    : ''
+                }`}
+              >
+                {priceLabels.main}
+              </span>
+            </div>
+          </div>
+
+          {stale && (
+            <p className='rounded-lg bg-warning/10 px-3 py-2 text-xs font-medium text-black'>
+              The reference price is out of date. Shares on offer can still be matched.
+            </p>
+          )}
+
+          {/* Price */}
+          <div className='flex items-center justify-between gap-3'>
+            <span className='text-sm font-medium text-black'>
+              Your price
+              <span className='block text-[11px] font-normal text-neutral-10'>
+                Most you’ll pay per share
+              </span>
+            </span>
+            <div className='flex items-center gap-1.5'>
+              <button
+                type='button'
+                aria-label='Lower price'
+                onClick={() => setLimit(limitMinor - PRICE_STEP_MINOR)}
+                className='h-9 w-9 rounded-lg bg-white text-lg font-bold text-black hover:bg-hover'
+              >
+                −
+              </button>
+              <div className='flex w-24 flex-col items-center rounded-lg bg-white py-1'>
+                <span className='text-sm font-bold text-black'>{formatShareMinor(limitMinor)}</span>
+                <span className='text-[10px] text-neutral-10'>{priceLabels.sub}</span>
+              </div>
+              <button
+                type='button'
+                aria-label='Raise price'
+                onClick={() => setLimit(limitMinor + PRICE_STEP_MINOR)}
+                className='h-9 w-9 rounded-lg bg-white text-lg font-bold text-black hover:bg-hover'
+              >
+                +
+              </button>
+            </div>
+          </div>
+
+          {/* Stake */}
+          <div className='flex flex-col gap-2'>
+            <div className='flex items-center justify-between gap-3'>
+              <span className='text-sm font-medium text-black'>
+                Stake
+                {isSignedIn && (
+                  <span className='block text-[11px] font-normal text-neutral-10'>
+                    Available {formatCurrency(cash)}
+                  </span>
+                )}
+              </span>
+              <div
+                className={`flex w-40 items-center rounded-lg border-2 bg-white px-3 py-2 ${
+                  tooSmall ? 'border-error' : 'border-transparent focus-within:border-black'
+                }`}
+              >
+                <span className='text-sm font-bold text-black'>{NAIRA}</span>
+                <input
+                  type='text'
+                  inputMode='decimal'
+                  value={amount}
+                  onChange={(e) => {
+                    setError(null)
+                    setAmount(sanitizeAmount(e.target.value))
+                  }}
+                  placeholder='0'
+                  className='w-full bg-transparent px-1 text-right text-sm font-bold text-black outline-none'
+                />
+              </div>
+            </div>
+            <div className='grid grid-cols-4 gap-1.5'>
+              {QUICK_STAKES.map((v) => (
+                <button
+                  key={v}
+                  type='button'
+                  onClick={() => {
+                    setError(null)
+                    setAmount(String(v))
+                  }}
+                  className={`rounded-lg py-1.5 text-xs font-semibold transition-colors ${
+                    amountNum === v
+                      ? 'bg-brand-green text-black dark:text-text-black!'
+                      : 'bg-white text-neutral-10 hover:text-black'
+                  }`}
+                >
+                  {NAIRA}
+                  {v.toLocaleString()}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* If it doesn't all match */}
+          <div className='grid grid-cols-2 gap-1 rounded-lg bg-white p-1'>
+            {(
+              [
+                ['GTC', 'Keep unmatched waiting'],
+                ['IOC', 'Cancel unmatched'],
+              ] as const
+            ).map(([tif, text]) => (
+              <button
+                key={tif}
+                type='button'
+                onClick={() => setTimeInForce(tif)}
+                className={`rounded-md py-1.5 text-[11px] font-semibold transition-colors ${
+                  timeInForce === tif
+                    ? 'bg-hover text-black'
+                    : 'text-neutral-10 hover:text-black'
+                }`}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+
+          {/* Breakdown */}
+          <div className='flex flex-col gap-1.5 text-sm'>
+            <Line label='Shares' value={shares > 0 ? shares.toLocaleString() : '-'} />
+            {shares > 0 && (
+              <Line
+                label='Matched now'
+                value={`${preview.matchNow.toLocaleString()} of ${shares.toLocaleString()}`}
+                hint={
+                  preview.waits > 0
+                    ? timeInForce === 'GTC'
+                      ? `${preview.waits.toLocaleString()} wait for a match`
+                      : `${preview.waits.toLocaleString()} cancelled if not matched`
+                    : undefined
+                }
+              />
+            )}
+            <Line
+              label='Purchase fee'
+              value='Added on top'
+              hint='The exact fee shows on your order.'
+            />
+            <div className='mt-1 flex flex-col gap-1 border-t border-border/60 pt-2'>
+              <Line
+                label='Potential payout'
+                value={shares > 0 ? formatMinor(payoutMinor) : '-'}
+                hint='If it wins, before commission on profit.'
+                big
+              />
+              <Line
+                label='Potential profit'
+                value={shares > 0 ? formatMinor(payoutMinor - costMinor) : '-'}
+                tone='text-success'
+                big
+              />
+            </div>
+          </div>
+
+          {short && (
+            <p className='rounded-lg bg-warning/10 px-3 py-2 text-xs font-medium text-black'>
+              Not enough funds for this stake.
+            </p>
+          )}
+          {error && (
+            <p className='rounded-lg bg-error-bg px-3 py-2 text-xs font-medium text-error'>
+              {error}
+            </p>
+          )}
+
+          <Button
+            type='button'
+            text={
+              !isOpen
+                ? 'Trading closed'
+                : !isSignedIn
+                  ? 'Sign in to bet'
+                  : short
+                    ? 'Add funds'
+                    : (blocked ?? 'Place Bet (Exchange)')
+            }
+            variation='primary'
+            size='large'
+            className='w-full shrink-0'
+            loading={isPending}
+            disabled={!isOpen || (isSignedIn && suspended) || (isSignedIn && !short && blocked != null)}
+            onClick={submit}
+          />
+          {isSignedIn && suspended && <SuspendedHint className='-mt-2 text-center' />}
+
+          {lastOrder && (
+            <div className='flex flex-col gap-2 rounded-lg bg-white p-3'>
+              <span className='text-xs font-semibold text-black'>Your last order</span>
+              <FillBar order={lastOrder} />
+              {Number(lastOrder.holds.feeHeldMinor) > 0 && (
+                <span className='text-xs text-neutral-10'>
+                  Fee {formatMinor(lastOrder.holds.feeHeldMinor)} ·{' '}
+                  {(lastOrder.feeBps / 100).toFixed(2)}%
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Depth for the selected outcome */}
+          <section className='rounded-lg bg-white'>
+            <button
+              type='button'
+              onClick={() => setShowBook((v) => !v)}
+              aria-expanded={showBook}
+              className='flex w-full items-center justify-between px-3 py-2 text-left text-xs font-semibold text-black'
+            >
+              All prices for {outcome?.label ?? 'this outcome'}
+              <HugeiconsIcon
+                icon={ArrowDown01Icon}
+                size={16}
+                className={`text-neutral-10 transition-transform ${showBook ? 'rotate-180' : ''}`}
+              />
+            </button>
+            {showBook && (
+              <div className='px-2 pb-2'>
+                <ExchangeOrderBook
+                  outcome={outcome}
+                  payoutUnitMinor={exchange.payoutUnitMinor}
+                  onPickPrice={(p) => setLimit(Number(p))}
+                />
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      <ConfirmationModal
+        open={Boolean(toCancel)}
+        title='Cancel unmatched shares?'
+        description='Matched shares stay yours. The money held for the unmatched part, and its unused fee, comes back now.'
+        confirmText='Cancel unmatched'
+        isConfirming={cancelling}
+        onClose={() => setToCancel(null)}
+        onConfirm={handleCancel}
+      />
+    </div>
+  )
+}
+
+export default ExchangePanel
