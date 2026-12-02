@@ -76,6 +76,10 @@ export const markConversationRead = (id: string) =>
 export const sendTyping = (id: string) =>
   request<null>({ url: `/support/chat/conversations/${id}/typing`, method: 'POST', data: {} })
 
+/** "Talk to a person": hands an AI-answered chat to the support team. */
+export const requestHuman = (id: string) =>
+  request<ChatConversation>({ url: `/support/chat/conversations/${id}/handoff`, method: 'POST', data: {} })
+
 export const rateConversation = (id: string, rating: number, comment?: string) =>
   request<ChatConversation>({
     url: `/support/chat/conversations/${id}/rating`,

@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import classNames from 'classnames'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
+  AiMagicIcon,
   Alert02Icon,
   ArrowLeft02Icon,
   Cancel01Icon,
@@ -71,6 +72,8 @@ interface Props {
   conversationId: string | undefined
   onConversationChange: (id: string | undefined) => void
   onClose: () => void
+  /** Whether new chats are answered by the AI assistant first, and its name. */
+  assistant?: { enabled: boolean; name: string }
 }
 
 /**
@@ -78,7 +81,12 @@ interface Props {
  * panel bottom-right on larger screens. Two views: the thread, and the list of
  * past conversations.
  */
-const ChatPanel = ({ conversationId, onConversationChange, onClose }: Props) => {
+const ChatPanel = ({
+  conversationId,
+  onConversationChange,
+  onClose,
+  assistant,
+}: Props) => {
   const { user } = useAppSelector((state) => state.user)
   const authNavigate = useAuthNavigate()
   const [view, setView] = useState<'thread' | 'history'>('thread')
@@ -147,6 +155,7 @@ const ChatPanel = ({ conversationId, onConversationChange, onClose }: Props) => 
           onConversationChange={onConversationChange}
           onHistory={() => setView('history')}
           onClose={onClose}
+          assistant={assistant}
         />
       )}
     </section>
@@ -212,11 +221,13 @@ const ThreadView = ({
   onConversationChange,
   onHistory,
   onClose,
+  assistant,
 }: {
   conversationId: string | undefined
   onConversationChange: (id: string | undefined) => void
   onHistory: () => void
   onClose: () => void
+  assistant?: { enabled: boolean; name: string }
 }) => {
   const onConversation = useCallback(
     (c: ChatConversation) => onConversationChange(c.id),
@@ -265,13 +276,20 @@ const ThreadView = ({
   }
 
   const resolved = conversation?.status === 'RESOLVED'
+  const aiActive = conversation?.assistantState === 'ACTIVE'
   const subtitle = conversation
     ? `${conversation.ticketNumber} · ${
-        conversation.agentName
-          ? `${conversation.agentName} is helping you`
-          : STATUS_LABEL[conversation.status]
+        aiActive
+          ? `${conversation.assistantName} (AI assistant)`
+          : conversation.agentName
+            ? `${conversation.agentName} is helping you`
+            : conversation.assistantState === 'HANDED_OFF'
+              ? 'A person from our team will reply here'
+              : STATUS_LABEL[conversation.status]
       }`
-    : 'We usually reply within a few minutes'
+    : assistant?.enabled
+      ? `${assistant.name}, our AI assistant, replies instantly`
+      : 'We usually reply within a few minutes'
 
   return (
     <>
@@ -310,7 +328,10 @@ const ThreadView = ({
             </button>
           </div>
         ) : messages.length === 0 ? (
-          <Welcome onPick={(topic) => void submit(topic)} />
+          <Welcome
+            onPick={(topic) => void submit(topic)}
+            assistantName={assistant?.enabled ? assistant.name : null}
+          />
         ) : (
           <>
             {thread.hasMore && (
@@ -351,6 +372,20 @@ const ThreadView = ({
           </>
         )}
       </div>
+
+      {aiActive && !resolved && conversation && (
+        <PersonBar
+          name={conversation.assistantName}
+          onAsk={async () => {
+            setSendError('')
+            try {
+              await thread.askForPerson()
+            } catch {
+              setSendError('Couldn’t reach the team just now. Please try again.')
+            }
+          }}
+        />
+      )}
 
       {resolved && conversation && (
         <ResolvedBar
@@ -405,7 +440,42 @@ const ThreadView = ({
   )
 }
 
-const Welcome = ({ onPick }: { onPick: (topic: string) => void }) => (
+/** While the AI assistant is answering: who the player is talking to, and the way to a person. */
+const PersonBar = ({ name, onAsk }: { name: string; onAsk: () => Promise<void> }) => {
+  const [asking, setAsking] = useState(false)
+  return (
+    <div className='flex items-center gap-2 border-t border-border bg-card/40 px-4 py-2 text-xs text-neutral-10'>
+      <HugeiconsIcon icon={AiMagicIcon} size={14} className='shrink-0 text-black' />
+      <span className='min-w-0 flex-1 truncate'>
+        You’re chatting with {name}, our AI assistant
+      </span>
+      <button
+        type='button'
+        disabled={asking}
+        onClick={async () => {
+          setAsking(true)
+          try {
+            await onAsk()
+          } finally {
+            setAsking(false)
+          }
+        }}
+        className='shrink-0 cursor-pointer font-semibold text-black underline underline-offset-2 disabled:opacity-50'
+      >
+        {asking ? 'Connecting…' : 'Talk to a person'}
+      </button>
+    </div>
+  )
+}
+
+const Welcome = ({
+  onPick,
+  assistantName,
+}: {
+  onPick: (topic: string) => void
+  /** Set when the AI assistant will answer first. */
+  assistantName: string | null
+}) => (
   <div className='m-auto flex w-full flex-col items-center gap-4 px-2 text-center'>
     <span className='flex h-14 w-14 items-center justify-center rounded-full bg-black text-white'>
       <HugeiconsIcon icon={CustomerSupportIcon} size={26} />
@@ -415,6 +485,12 @@ const Welcome = ({ onPick }: { onPick: (topic: string) => void }) => (
       <p className='mt-1 text-sm text-neutral-10'>
         How can we help? Pick a topic or type your question below.
       </p>
+      {assistantName && (
+        <p className='mt-2 text-xs text-neutral-10'>
+          {assistantName}, our AI assistant, answers straight away and can check
+          your account. You can ask for a person at any time.
+        </p>
+      )}
     </div>
     <div className='flex w-full flex-col gap-2'>
       {QUICK_TOPICS.map((topic) => (
@@ -463,6 +539,7 @@ const MessageRow = ({
   }
 
   const mine = message.sender === 'USER'
+  const ai = message.sender === 'ASSISTANT'
   return (
     <>
       {newDay && <DayDivider iso={message.createdAt} />}
@@ -474,6 +551,11 @@ const MessageRow = ({
         {!mine && !grouped && (
           <span className='mb-1 ml-1 text-[11px] font-semibold text-neutral-10'>
             {message.agentName ?? 'Support'}
+            {ai && (
+              <span className='ml-1.5 rounded-full bg-card px-1.5 py-px text-[10px] font-medium text-neutral-10'>
+                AI assistant
+              </span>
+            )}
           </span>
         )}
         <div

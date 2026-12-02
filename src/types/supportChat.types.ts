@@ -4,7 +4,9 @@
 
 export type ConversationStatus = 'OPEN' | 'PENDING' | 'RESOLVED'
 export type ConversationSource = 'CHAT' | 'REPORT' | 'AGENT'
-export type MessageSender = 'USER' | 'AGENT' | 'SYSTEM'
+export type MessageSender = 'USER' | 'AGENT' | 'SYSTEM' | 'ASSISTANT'
+/** ACTIVE = the AI assistant is answering; HANDED_OFF = a person has it; OFF = never AI. */
+export type AssistantState = 'ACTIVE' | 'HANDED_OFF' | 'OFF'
 
 export interface ChatConversation {
   id: string
@@ -16,6 +18,9 @@ export interface ChatConversation {
   subject: string | null
   /** First name of the agent handling it. */
   agentName: string | null
+  assistantState: AssistantState
+  /** The AI assistant's display name, e.g. "Santi". */
+  assistantName: string
   lastMessageAt: string
   lastMessagePreview: string | null
   lastMessageSender: MessageSender | null
@@ -45,6 +50,8 @@ export interface DisplayMessage extends ChatMessage {
 export interface ChatSummary {
   active: ChatConversation | null
   unread: number
+  /** Whether new chats are answered by the AI assistant first. */
+  assistant: { enabled: boolean; name: string }
 }
 
 export interface ConversationList {
@@ -101,6 +108,7 @@ export interface SupportConversationStreamEvent {
   type: 'support_conversation'
   conversationId: string
   status: ConversationStatus
+  assistantState?: AssistantState
   at: string
 }
 
