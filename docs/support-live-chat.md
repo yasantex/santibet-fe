@@ -16,5 +16,15 @@ Live chat is in-house (replaced Chatwoot, 2026-11). Backend reference:
 - `src/data_layer/supportChat.ts` — API calls + query keys.
 - `src/data_layer/notificationStream.tsx` — `support_message` / `support_typing` / `support_conversation` events → `subscribeToSupport`.
 
+## AI assistant
+
+When the backend's `support-assistant` flag is on, new chats are answered by
+the AI assistant first (`GET /support/chat` → `assistant: { enabled, name }`).
+Its messages have `sender: "ASSISTANT"` and show an "AI assistant" tag; while
+a chat's `assistantState` is `ACTIVE` the panel shows "You're chatting with
+Santi… Talk to a person" (`POST /support/chat/conversations/:id/handoff`).
+`support_conversation` stream events carry the new `assistantState`, so the bar
+disappears the moment a person takes over.
+
 No env vars are needed: chat is always on for signed-in players. Signed-out
 players are asked to sign in, or sent to `/contact-us`.

@@ -9,6 +9,7 @@ import {
   fetchMessages,
   markConversationRead,
   newClientMessageId,
+  requestHuman,
   sendChatMessage,
   sendTyping,
 } from '../data_layer/supportChat'
@@ -22,6 +23,8 @@ import type {
 
 /** How long "Ada is typing…" stays up after the last typing ping. */
 const TYPING_VISIBLE_MS = 5000
+/** The AI assistant pings once when it starts; a model reply can take a while. */
+const ASSISTANT_TYPING_VISIBLE_MS = 45000
 /** Minimum gap between our own typing pings. */
 const TYPING_THROTTLE_MS = 3000
 /** Polling fallback while the live stream is down and the panel is open. */
@@ -140,6 +143,12 @@ export function useChatThread({
     }
   }, [conversationId])
 
+  // The assistant's name, for telling its typing ping from an agent's.
+  const assistantNameRef = useRef<string | null>(null)
+  useEffect(() => {
+    assistantNameRef.current = conversation?.assistantName ?? null
+  }, [conversation?.assistantName])
+
   // Live pushes for this conversation.
   useEffect(
     () =>
@@ -157,10 +166,20 @@ export function useChatThread({
           if (typingTimer.current) clearTimeout(typingTimer.current)
           typingTimer.current = setTimeout(
             () => setTypingAgent(null),
-            TYPING_VISIBLE_MS,
+            event.agentName && event.agentName === assistantNameRef.current
+              ? ASSISTANT_TYPING_VISIBLE_MS
+              : TYPING_VISIBLE_MS,
           )
         } else if (event.type === 'support_conversation') {
-          setConversation((c) => (c ? { ...c, status: event.status } : c))
+          setConversation((c) =>
+            c
+              ? {
+                  ...c,
+                  status: event.status,
+                  ...(event.assistantState ? { assistantState: event.assistantState } : {}),
+                }
+              : c,
+          )
           void refresh().catch(() => {})
         }
       }),
@@ -278,6 +297,16 @@ export function useChatThread({
     [deliver],
   )
 
+  /** "Talk to a person": the assistant steps aside and the team is alerted. */
+  const askForPerson = useCallback(async () => {
+    const id = idRef.current
+    if (!id) return
+    const updated = await requestHuman(id)
+    setConversation(updated)
+    setTypingAgent(null)
+    await refresh().catch(() => {})
+  }, [refresh])
+
   const notifyTyping = useCallback(() => {
     const id = idRef.current
     if (!id) return
@@ -300,6 +329,7 @@ export function useChatThread({
     send,
     retry,
     notifyTyping,
+    askForPerson,
     refresh,
   }
 }
