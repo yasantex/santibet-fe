@@ -105,6 +105,7 @@ const SupportProvider = ({ children }: { children: ReactNode }) => {
           conversationId={resolvedConversationId}
           onConversationChange={show}
           onClose={closeChat}
+          assistant={summary.data?.assistant}
         />
       )}
       {report.open && (
