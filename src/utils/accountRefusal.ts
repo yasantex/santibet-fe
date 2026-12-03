@@ -24,6 +24,11 @@ export const accountRefusalText = (
         ? `Your account is self-excluded until ${formatDate(ends)}. You can’t ${what} until then.`
         : `Your account is permanently self-excluded, so you can’t ${what}.`
     }
+    // The market moved to House / Exchange books (e.g. by the backfill)
+    // while this page still showed the older slip.
+    case 'USE_BOOK_QUOTE':
+    case 'USE_BOOK_ORDER':
+      return 'This market now takes bets Against the House and on the Exchange. Refresh the page to bet on it.'
     case 'UNDERAGE':
       return 'You must be 18 or older to bet on SantiBet.'
     case 'KYC_REQUIRED':

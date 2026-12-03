@@ -155,6 +155,10 @@ export default function seoPlugin({ siteUrl, apiBaseUrl, ogImage }: Options): Pl
   /** Top-level categories with markets, for the sitemap. Optional: a failed
    *  fetch (offline build, API down) just leaves them out. */
   const fetchCategories = async (): Promise<string[]> => {
+    if (!apiBaseUrl) {
+      config.logger.warn('[seo] no absolute API URL set; categories left out of sitemap')
+      return []
+    }
     try {
       const res = await fetch(`${apiBaseUrl}/lobby/categories`, {
         signal: AbortSignal.timeout(8000),

@@ -19,6 +19,7 @@ import { MarketCardSkeleton } from '../../components/globals/ReusedText'
 import { formatCloseTimer } from '../../utils/functions'
 import type { UiMarket, UiOutcome } from '../../types/market.types'
 import Seo from '../../seo/Seo'
+import OddsFormatMenu from '../../components/markets/OddsFormatMenu'
 import { toDescription } from '../../seo/seoUtils'
 
 // Multi-choice events have no live stream of their own; refresh the prices.
@@ -116,7 +117,7 @@ const EventDetail = () => {
             <div className='flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-border/30 text-2xl'>
               {categoryIcon(event.category)}
             </div>
-            <div className='flex flex-col gap-1'>
+            <div className='flex min-w-0 flex-1 flex-col gap-1'>
               <h1 className='text-lg font-bold text-black md:text-2xl'>
                 {event.title}
               </h1>
@@ -127,6 +128,9 @@ const EventDetail = () => {
                 )}
                 <span>{markets.length} markets</span>
               </div>
+            </div>
+            <div className='shrink-0 self-start'>
+              <OddsFormatMenu />
             </div>
           </div>
 
