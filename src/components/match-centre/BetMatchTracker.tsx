@@ -46,7 +46,13 @@ const BetMatchTracker = ({
       </div>
       {open && (
         <div onClick={(e) => e.stopPropagation()}>
-          <MatchCentre eventId={eventId} compact showMyBets={false} goalAlerts={false} />
+          <MatchCentre
+            eventId={eventId}
+            compact
+            showMyBets={false}
+            goalAlerts={false}
+            collapsible={false}
+          />
         </div>
       )}
     </div>

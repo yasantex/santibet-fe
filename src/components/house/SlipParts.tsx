@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { NAIRA, formatCurrency, sanitizeAmount } from '../../utils/functions'
 
 /** Quick stakes, as on the design's slip. */
-const QUICK_STAKES = [1000, 5000, 10000, 50000]
+const QUICK_STAKES = [100, 200, 500, 1000]
 
 /** "Bet slip | My bets" at the top of a slip. */
 export const SlipTabs = ({

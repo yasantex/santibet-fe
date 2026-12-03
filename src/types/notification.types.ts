@@ -17,6 +17,14 @@ export type NotificationType =
   /** Bonus granted / activated / won / completed / ended — see `data.event`. */
   | 'BONUS_UPDATE'
 
+/**
+ * `data.receipt` on a receipt notification, sent the moment a bet, combo,
+ * Exchange match or Cash Out is accepted (type BET_ACCEPTED or
+ * CASH_OUT_COMPLETED). The title and body are ready to show as they are;
+ * a pool bet's body already says its payout is an estimate.
+ */
+export type NotificationReceipt = 'BET' | 'COMBO' | 'EXCHANGE_BUY' | 'EXCHANGE_SELL' | 'CASH_OUT'
+
 export interface AppNotification {
   id: string
   type: NotificationType

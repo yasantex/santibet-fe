@@ -1,4 +1,5 @@
 import { isAxiosError } from 'axios'
+import { accountRefusalText } from './accountRefusal'
 import { formatOdds } from './odds'
 import type { OddsFormat } from './marketDisplay'
 
@@ -73,6 +74,7 @@ const CODE_TEXT: Record<string, string> = {
   INSUFFICIENT_FUNDS: 'Not enough funds for this bet.',
   KYC_REQUIRED: 'Verify your identity to bet on this market.',
   SELF_EXCLUDED: 'Your account is self-excluded from betting.',
+  UNDERAGE: 'You must be 18 or older to bet on SantiBet.',
   LIVE_BET_REFUSED: 'Something happened in the match before your bet went through, so it wasn’t placed.',
   ODDS_INVALID: 'Enter odds above 1.00.',
   ODDS_OUT_OF_RANGE: 'Those odds are too long. The highest is 100.00.',
@@ -107,9 +109,7 @@ export const betError = (error: unknown, fallback: string): BetError => {
   if (code === 'MARKET_SUSPENDED' && typeof data.reason === 'string') {
     message = `${suspensionText(data.reason)}.`
   }
-  if (code === 'SELF_EXCLUDED' && typeof data.until === 'string') {
-    message = `Your account is self-excluded until ${new Date(data.until).toLocaleString()}.`
-  }
+  if (code === 'SELF_EXCLUDED') message = accountRefusalText(data) ?? message
   return { code, message, details: data }
 }
 

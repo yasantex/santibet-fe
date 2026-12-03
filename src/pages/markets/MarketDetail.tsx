@@ -268,7 +268,7 @@ const MarketDetail = () => {
       <main className='mx-auto flex w-full max-w-6xl flex-col gap-4 px-3 pt-4 pb-20 md:px-8'>
         {seo}
         <div className='h-6 w-40 animate-pulse rounded bg-card' />
-        <div className='grid grid-cols-1 gap-4 lg:grid-cols-[1fr_340px]'>
+        <div className='grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]'>
           <div className='h-96 animate-pulse rounded-2xl bg-card' />
           <div className='h-96 animate-pulse rounded-2xl bg-card' />
         </div>
@@ -377,9 +377,9 @@ const MarketDetail = () => {
         }
       />
 
-      <div className='grid grid-cols-1 gap-4 lg:grid-cols-[1fr_340px]'>
+      <div className='grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]'>
         {/* Main column */}
-        <div className='flex flex-col gap-4'>
+        <div className='flex min-w-0 flex-col gap-4'>
           {/* Header */}
           <div className='flex flex-col gap-3 rounded-2xl border border-border bg-card p-5'>
             <div className='flex items-start gap-3'>
@@ -396,7 +396,7 @@ const MarketDetail = () => {
               </div>
             </div>
             {event?.matchCentre ? (
-              <MatchCentre eventId={event.id} compact showMyBets goalAlerts />
+              <MatchCentre eventId={event.id} compact showMyBets goalAlerts place='market' />
             ) : event?.liveState ? (
               <ScoreBoard state={event.liveState} teams={teams} />
             ) : null}
@@ -582,8 +582,15 @@ const MarketDetail = () => {
               )}
             </div>
 
-            {/* Outcome quick buttons */}
-            <div className='flex items-stretch gap-3'>
+            {/* Outcome quick buttons: one row for up to three, wrapping
+                rows beyond that so long labels stay readable. */}
+            <div
+              className={
+                market.outcomes.length > 3
+                  ? 'grid grid-cols-2 gap-3 md:grid-cols-3'
+                  : 'flex items-stretch gap-3'
+              }
+            >
               {market.outcomes.map((o, i) => {
                 const tone = outcomeTone(market, o.id, i)
                 // Once resolved, the winner is the highlighted outcome.
@@ -615,8 +622,11 @@ const MarketDetail = () => {
             </div>
           </div>
 
-          {/* Rules / Recent trades */}
-          <MarketInfoTabs rules={market.rules} trades={trades} />
+          {/* Rules / Recent trades: here beside the slip on desktop; on
+              phones it moves below the slip (see the end of the grid). */}
+          <div className='hidden lg:block'>
+            <MarketInfoTabs rules={market.rules} trades={trades} />
+          </div>
         </div>
 
         {/* Trade panel — sports offer a single bet or a combo leg; everything
@@ -671,6 +681,11 @@ const MarketDetail = () => {
           {inMultiEvent && event && (
             <EventMarketsList event={event} currentMarketId={market.id} />
           )}
+        </div>
+
+        {/* Phones: Rules / Recent trades after the bet slip. */}
+        <div className='lg:hidden'>
+          <MarketInfoTabs rules={market.rules} trades={trades} />
         </div>
       </div>
     </main>

@@ -1,4 +1,5 @@
 import { isAxiosError } from 'axios'
+import { accountRefusalText } from './accountRefusal'
 import { NAIRA, formatCurrency, formatNairaCompact, toMajorUnits } from './functions'
 import { formatOdds, roundOdds } from './odds'
 import type { OddsFormat } from './marketDisplay'
@@ -117,6 +118,6 @@ export const exchangeError = (error: unknown, fallback: string) => {
   const code = data?.code ?? null
   return {
     code,
-    message: (code && ERROR_TEXT[code]) ?? data?.message ?? fallback,
+    message: accountRefusalText(data) ?? (code && ERROR_TEXT[code]) ?? data?.message ?? fallback,
   }
 }

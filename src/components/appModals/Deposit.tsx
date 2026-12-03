@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { accountRefusalText } from '../../utils/accountRefusal'
 import { QRCodeSVG } from 'qrcode.react'
 import ModalComponent, { type ModalProps } from '../globals/ModalComponent'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -226,7 +227,7 @@ const Deposit = ({ open, handleClose }: ModalProps) => {
         onError: (error) => {
           if (isAxiosError(error)) {
             const errorData = error.response?.data
-            showWarningToast(errorData?.message)
+            showWarningToast(accountRefusalText(errorData, 'deposit') ?? errorData?.message)
           } else {
             showWarningToast(error.message)
           }

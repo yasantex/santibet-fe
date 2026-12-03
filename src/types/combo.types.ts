@@ -40,6 +40,8 @@ export interface ComboBetPayload {
   /** Combined odds the player accepted; the API answers 409
    *  `COMBO_ODDS_MOVED` if the live odds drifted past tolerance. */
   expectedCombinedOdds?: string
+  /** Fresh per combo submitted; the same one on a retry, so it's placed once. */
+  clientOrderId?: string
 }
 
 /** POST /bets/combo/quote — server-authoritative combo pricing. */

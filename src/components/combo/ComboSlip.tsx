@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useCookies } from 'react-cookie'
 import { isAxiosError } from 'axios'
@@ -34,6 +34,9 @@ import type { ComboLeg } from '../../types/combo.types'
 import { useCurrentBonus } from '../../data_layer/bonuses'
 import { shortOutcomeLabel, teamsFromTitle } from '../../utils/teamNames'
 import { formatOdds } from '../../utils/odds'
+import { randomId } from '../../utils/deviceFingerprint'
+import { accountRefusalText } from '../../utils/accountRefusal'
+import { KYC_PATH } from '../../utils/authRedirect'
 
 const QUICK_ADDS = [100, 500, 1000, 2000]
 
@@ -246,6 +249,10 @@ const ComboSlip = ({
   const cash = spendableBalance(wallet)
 
   const { mutateAsync: placeCombo, isPending } = useComboBet()
+  // One id per combo submitted: a retry of the same combo (double tap,
+  // timeout) sends the same id so the server places it once.
+  const pendingCombo = useRef<{ key: string; id: string } | null>(null)
+  const [errorCode, setErrorCode] = useState<string | null>(null)
 
   const stakeNum = Number(stake) || 0
   const enoughLegs = legCount >= minLegs
@@ -395,16 +402,21 @@ const ComboSlip = ({
       return
     }
 
+    const payload = {
+      stake: String(toMinorUnits(stakeNum)),
+      legs: legs.map((l) => ({
+        marketId: l.marketId,
+        outcomeId: l.outcomeId,
+      })),
+      // The odds on screen; the API rejects the combo if they've drifted.
+      expectedCombinedOdds: quotedOdds.toFixed(4),
+    }
+    const key = JSON.stringify(payload)
+    if (pendingCombo.current?.key !== key) pendingCombo.current = { key, id: randomId() }
+    setErrorCode(null)
     try {
-      await placeCombo({
-        stake: String(toMinorUnits(stakeNum)),
-        legs: legs.map((l) => ({
-          marketId: l.marketId,
-          outcomeId: l.outcomeId,
-        })),
-        // The odds on screen; the API rejects the combo if they've drifted.
-        expectedCombinedOdds: quotedOdds.toFixed(4),
-      })
+      await placeCombo({ ...payload, clientOrderId: pendingCombo.current.id })
+      pendingCombo.current = null
       showSuccessToast(
         `Combo placed · pays ${formatCurrency(toWin)} if all win`,
       )
@@ -413,6 +425,9 @@ const ComboSlip = ({
       onClose()
       navigate('/account-portfolio')
     } catch (err) {
+      // The server answered, so a fixed-up retry is a new combo. With no
+      // answer (timeout, network) it may have gone through: keep the id.
+      if (isAxiosError(err) && err.response) pendingCombo.current = null
       if (
         isAxiosError(err) &&
         err.response?.data?.code === 'COMBO_ODDS_MOVED'
@@ -421,9 +436,11 @@ const ComboSlip = ({
         setError('Odds moved before your combo was placed. Check the new odds and try again.')
         return
       }
+      if (isAxiosError(err)) setErrorCode(err.response?.data?.code ?? null)
       setError(
         isAxiosError(err)
-          ? (err.response?.data?.message ??
+          ? (accountRefusalText(err.response?.data) ??
+            err.response?.data?.message ??
             'Could not place your combo. Odds may have moved. Try again.')
           : 'Could not place your combo.',
       )
@@ -669,9 +686,21 @@ const ComboSlip = ({
                 </p>
               )}
               {error && (
-                <p className='rounded-lg bg-error-bg px-3 py-2 text-xs font-medium text-error'>
-                  {error}
-                </p>
+                <div className='flex flex-col gap-2 rounded-lg bg-error-bg px-3 py-2 text-xs font-medium text-error'>
+                  <p>{error}</p>
+                  {errorCode === 'KYC_REQUIRED' && (
+                    <button
+                      type='button'
+                      onClick={() => {
+                        onClose()
+                        navigate(KYC_PATH)
+                      }}
+                      className='self-start rounded-full bg-error/15 px-3 py-1 font-semibold hover:bg-error/25'
+                    >
+                      Verify identity
+                    </button>
+                  )}
+                </div>
               )}
 
               <Button
