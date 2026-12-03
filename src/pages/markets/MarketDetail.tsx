@@ -470,14 +470,17 @@ const MarketDetail = () => {
           {activeBook === 'exchange' && legacyExchange && (
             <ExchangeTable
               title={market.title}
-              rows={market.outcomes.map((o) => ({
-                key: o.id,
-                label: o.label,
-                team: findTeam(teams, o.label),
-                marketId: market.id,
-                outcomeId: o.id,
-                exchange: legacyExchange,
-              }))}
+              rows={[...market.outcomes]
+                // Most likely first, the same order as the chances above.
+                .sort((a, b) => b.price - a.price)
+                .map((o) => ({
+                  key: o.id,
+                  label: o.label,
+                  team: findTeam(teams, o.label),
+                  marketId: market.id,
+                  outcomeId: o.id,
+                  exchange: legacyExchange,
+                }))}
               selectedKey={selectedOutcome?.id}
               onPick={(row) => setSelectedId(row.outcomeId)}
             />

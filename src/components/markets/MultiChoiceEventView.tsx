@@ -289,6 +289,8 @@ const MultiChoiceEventView = ({
       : markets.map((m) => ({ market: m, label: labels.get(m.id) ?? m.title }))
     return rows
       .filter((r) => byId.has(r.market.id) && r.market.yes)
+      // Most likely first, the same order as the chances above the chart.
+      .sort((a, b) => (b.market.yes?.price ?? 0) - (a.market.yes?.price ?? 0))
       .map((r) => ({
         key: r.market.id,
         label: r.label,
