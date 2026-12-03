@@ -7,7 +7,9 @@ import {
   type OddsFormat,
 } from '../utils/marketDisplay'
 
-const STORAGE_KEY = 'oddsFormat'
+// v2: everyone starts on Percentage again (Dec 2026); a choice made from
+// here on is remembered. Earlier choices under `oddsFormat` are ignored.
+const STORAGE_KEY = 'oddsFormat.v2'
 
 const read = (): OddsFormat => {
   try {

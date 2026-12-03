@@ -5,10 +5,10 @@ import type { EventTeam, UiMarket, UiOutcome } from '../types/market.types'
 export type MatchColumn = 'moneyline' | 'spread' | 'total' | 'btts'
 
 export const MATCH_COLUMN_LABELS: Record<MatchColumn, string> = {
-  moneyline: 'Moneyline',
+  moneyline: 'Match Winner',
   spread: 'Spread',
-  total: 'Total',
-  btts: 'Both score',
+  total: 'Over/Under',
+  btts: 'Both teams to score',
 }
 
 /** One button in a match row: which market/outcome it bets, and its text. */

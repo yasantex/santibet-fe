@@ -42,10 +42,13 @@ export default defineConfig(({ mode }) => {
   // Drop a 1200×630 `public/og-image.png` in and link previews pick it up.
   const ogImage = existsSync('public/og-image.png') ? '/og-image.png' : ''
   // The sitemap's category list needs an absolute API URL; a relative base
-  // (local dev's `/api` proxy) falls back to production.
+  // (local dev's `/api` proxy) uses the proxy target instead. URLs live only
+  // in the (gitignored) env files.
   const apiBase = env.VITE_APP_API_BASE_URL?.startsWith('http')
     ? env.VITE_APP_API_BASE_URL.replace(/\/+$/, '')
-    : 'https://api.santibet.com/api'
+    : env.API_PROXY_TARGET
+      ? `${env.API_PROXY_TARGET.replace(/\/+$/, '')}/api`
+      : ''
 
   return {
     define: { __OG_IMAGE__: JSON.stringify(ogImage) },
