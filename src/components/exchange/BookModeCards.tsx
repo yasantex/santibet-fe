@@ -61,7 +61,7 @@ const BookModeCards = ({
                 : 'border-border bg-card text-black hover:border-neutral-10/40'
             }`}
           >
-            <HugeiconsIcon icon={m.icon} size={26} className='shrink-0' />
+            <HugeiconsIcon icon={m.icon} size={26} className='hidden shrink-0 sm:block' />
             <span className='min-w-0 flex-1'>
               <span className='block text-base font-bold md:text-lg'>{m.title}</span>
               <span

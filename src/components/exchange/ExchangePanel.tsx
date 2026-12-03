@@ -46,7 +46,7 @@ import type {
 } from '../../types/exchange.types'
 
 // Quick stakes, as on the design's slip.
-const QUICK_STAKES = [1000, 5000, 10000, 50000]
+const QUICK_STAKES = [100, 200, 500, 1000]
 // Prices move in whole naira (1% of a ₦100 share).
 const PRICE_STEP_MINOR = 100
 

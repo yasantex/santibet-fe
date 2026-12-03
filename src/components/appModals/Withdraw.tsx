@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import ModalComponent, { type ModalProps } from '../globals/ModalComponent'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { CheckmarkCircle02Icon } from '@hugeicons/core-free-icons'
@@ -21,6 +21,7 @@ import WithdrawalCharges from '../account/WithdrawalCharges'
 import ConfirmWithdrawal from './ConfirmWithdrawal'
 import { useNavigate } from 'react-router'
 import { KYC_PATH } from '../../utils/authRedirect'
+import { randomId } from '../../utils/deviceFingerprint'
 import useVerificationStatus, {
   KYC_WITHDRAWAL_THRESHOLD,
   VERIFICATION_ITEMS,
@@ -178,13 +179,18 @@ const Withdraw = ({
     setPendingWithdrawal(null)
   }
 
-  const { mutateAsync: requestWithdrawal, isPending } = useSantiBetMutation<
+  // One id per withdrawal asked for: a retry of the same request (double tap,
+  // timeout) sends the same id, so the server makes it once.
+  const pendingRequest = useRef<{ key: string; id: string } | null>(null)
+
+  const { mutateAsync: postWithdrawal, isPending } = useSantiBetMutation<
     WithdrawalRecord,
-    { amount: string; paymentMethodId: string }
+    { amount: string; paymentMethodId: string; clientRequestId: string }
   >({
     path: '/wallet/withdrawals',
     mutationOptions: {
       onSuccess: (data) => {
+        pendingRequest.current = null
         queryClient.invalidateQueries({ queryKey: ['/wallet', {}] })
         queryClient.invalidateQueries({ queryKey: ['wallet-transactions'] })
         setWithdrawalId(data.id)
@@ -198,6 +204,9 @@ const Withdraw = ({
         handleClose()
       },
       onError: (error) => {
+        // The server answered, so a fixed-up retry is a new request. With no
+        // answer (timeout, network) it may have gone through: keep the id.
+        if (isAxiosError(error) && error.response) pendingRequest.current = null
         if (isAxiosError(error)) {
           const errorData = error.response?.data
           if (errorData?.code === 'VERIFICATION_REQUIRED') {
@@ -229,6 +238,14 @@ const Withdraw = ({
       },
     },
   })
+
+  const requestWithdrawal = (payload: { amount: string; paymentMethodId: string }) => {
+    const key = JSON.stringify(payload)
+    if (pendingRequest.current?.key !== key) {
+      pendingRequest.current = { key, id: randomId() }
+    }
+    return postWithdrawal({ ...payload, clientRequestId: pendingRequest.current.id })
+  }
 
   const { mutateAsync: getQuote, isPending: isQuoting } = useSantiBetMutation<
     WithdrawalQuoteResponse,

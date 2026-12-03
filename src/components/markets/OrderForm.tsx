@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { accountRefusalText } from '../../utils/accountRefusal'
 import { useLocation, useNavigate } from 'react-router'
 import { useCookies } from 'react-cookie'
 import { isAxiosError } from 'axios'
@@ -465,7 +466,10 @@ const OrderForm = ({
           )
           return
         }
-        const message = bonusReasonText(data?.code, data?.message) ?? fallback
+        const message =
+          accountRefusalText(data) ??
+          bonusReasonText(data?.code, data?.message) ??
+          fallback
         // Surface the minimum-bet rejection inline with a one-tap fill, reading
         // the structured minimum from the API error `details`. Two shapes:
         // STAKE_BELOW_MINIMUM → minimumStakeMinor (kobo); the venue floor
@@ -655,7 +659,7 @@ const OrderForm = ({
         {betError && (
           <div className='flex flex-col gap-2 rounded-lg bg-error-bg px-3 py-2.5'>
             <p className='text-xs font-medium text-error'>{betError}</p>
-            {betErrorCode === BONUS_KYC_CODE && (
+            {(betErrorCode === BONUS_KYC_CODE || betErrorCode === 'KYC_REQUIRED') && (
               <button
                 type='button'
                 onClick={() => navigate(KYC_PATH)}
