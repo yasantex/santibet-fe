@@ -36,6 +36,7 @@ import {
 } from '../../utils/exchange'
 import { findTeam, outcomeTone, TONE_STYLES } from '../../utils/marketDisplay'
 import { randomId } from '../../utils/deviceFingerprint'
+import { KYC_PATH } from '../../utils/authRedirect'
 import { showSuccessToast, showWarningToast } from '../../utils/toastUtils'
 import type { UiMarket } from '../../types/market.types'
 import type { WalletBalance } from '../../types/wallet.types'
@@ -131,6 +132,8 @@ const ExchangePanel = ({
   const [amount, setAmount] = useState('')
   const [timeInForce, setTimeInForce] = useState<ExchangeTimeInForce>('GTC')
   const [error, setError] = useState<string | null>(null)
+  // 403 KYC_REQUIRED while `betting-requires-kyc` is on: offer to verify.
+  const [needsKyc, setNeedsKyc] = useState(false)
   const [lastOrder, setLastOrder] = useState<ExchangeOrder | null>(null)
   const pendingKey = useRef<string | null>(null)
 
@@ -233,6 +236,7 @@ const ExchangePanel = ({
       // A refusal is final for this key; a network failure keeps it so a
       // retry can't fill twice.
       if (code) pendingKey.current = null
+      setNeedsKyc(code === 'KYC_REQUIRED')
       setError(message)
     }
   }
@@ -532,6 +536,15 @@ const ExchangePanel = ({
           {error && (
             <p className='rounded-lg bg-error-bg px-3 py-2 text-xs font-medium text-error'>
               {error}
+              {needsKyc && (
+                <button
+                  type='button'
+                  className='ml-1 font-semibold underline'
+                  onClick={() => navigate(KYC_PATH)}
+                >
+                  Verify now
+                </button>
+              )}
             </p>
           )}
 

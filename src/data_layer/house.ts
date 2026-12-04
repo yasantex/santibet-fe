@@ -25,7 +25,10 @@ import type {
   HouseQuote,
   HouseQuotePayload,
   MarketBookView,
+  OwnLimitsResponse,
   ResponsibleGambling,
+  SetOwnLimitPayload,
+  SetOwnLimitResponse,
   SelfExclusionPeriod,
   SportsExchangeOrder,
   SportsExchangeOrderList,
@@ -248,6 +251,25 @@ export const useSelfExclude = () => {
   const qc = useQueryClient()
   return useSantiBetMutation<unknown, { period: SelfExclusionPeriod; reason?: string }>({
     path: '/responsible-gambling/self-exclusion',
+    mutationOptions: { onSuccess: () => qc.invalidateQueries({ queryKey: RG_KEY }) },
+  })
+}
+
+/** The player's own deposit, loss and time limits. */
+export const useOwnLimits = () =>
+  useSantiBetQuery<OwnLimitsResponse>({
+    path: '/responsible-gambling/limits',
+    queryKey: [...RG_KEY, 'limits'],
+    enabled: true,
+  })
+
+/** Set, change or remove one own limit. Lowering applies at once; raising or
+ *  removing waits (`waited`, `appliesAt`). */
+export const useSetOwnLimit = () => {
+  const qc = useQueryClient()
+  return useSantiBetMutation<SetOwnLimitResponse, SetOwnLimitPayload>({
+    path: '/responsible-gambling/limits',
+    method: 'PUT',
     mutationOptions: { onSuccess: () => qc.invalidateQueries({ queryKey: RG_KEY }) },
   })
 }

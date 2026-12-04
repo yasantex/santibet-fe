@@ -1,5 +1,6 @@
 import { isAxiosError } from 'axios'
 import { accountRefusalText } from './accountRefusal'
+import { formatMinor } from './exchange'
 import { formatOdds } from './odds'
 import type { OddsFormat } from './marketDisplay'
 
@@ -89,7 +90,16 @@ const CODE_TEXT: Record<string, string> = {
   CASH_OUT_VALUE_MOVED: 'The Cash Out value changed. Check the new amount.',
   ALREADY_EXCLUDED: 'You’re already excluded for at least that long.',
   MODE_RETIRED: 'This market no longer takes new bets.',
+  LIMIT_INVALID: 'Enter a limit above 0. Betting time can be at most 1,440 minutes (24 hours).',
 }
+
+/** Codes whose wording depends on fields sent with them (dates, limits). */
+const ACCOUNT_CODES = new Set([
+  'SELF_EXCLUDED',
+  'LOSS_LIMIT_REACHED',
+  'TIME_LIMIT_REACHED',
+  'MODE_RETIRED',
+])
 
 export interface BetError {
   code: string | null
@@ -103,13 +113,23 @@ export const betError = (error: unknown, fallback: string): BetError => {
   const data = (error.response?.data ?? {}) as Record<string, unknown>
   const code = typeof data.code === 'string' ? data.code : null
   let message = (code && CODE_TEXT[code]) || (data.message as string) || fallback
-  if (code === 'LIMIT_EXCEEDED' && typeof data.limit === 'string' && LIMIT_TEXT[data.limit]) {
-    message = `This bet is over ${LIMIT_TEXT[data.limit]}.`
+  if (code === 'LIMIT_EXCEEDED') {
+    // Singles and (since PR #419) House combos send `maxStakeMinor`.
+    const max = Number(data.maxStakeMinor)
+    const over =
+      typeof data.limit === 'string' && LIMIT_TEXT[data.limit]
+        ? `This bet is over ${LIMIT_TEXT[data.limit]}.`
+        : null
+    if (data.maxStakeMinor != null && Number.isFinite(max) && max > 0) {
+      message = `${over ? `${over} ` : ''}The most you can stake is ${formatMinor(max)}.`
+    } else if (over) {
+      message = over
+    }
   }
   if (code === 'MARKET_SUSPENDED' && typeof data.reason === 'string') {
     message = `${suspensionText(data.reason)}.`
   }
-  if (code === 'SELF_EXCLUDED') message = accountRefusalText(data) ?? message
+  if (code && ACCOUNT_CODES.has(code)) message = accountRefusalText(data) ?? message
   return { code, message, details: data }
 }
 

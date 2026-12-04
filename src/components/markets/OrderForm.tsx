@@ -112,6 +112,8 @@ const OrderForm = ({
   const [betError, setBetError] = useState<string | null>(null)
   const [betErrorCode, setBetErrorCode] = useState<string | null>(null)
   const [minStake, setMinStake] = useState<number | null>(null)
+  // 422 MODE_RETIRED: this market stopped taking new bets after the cutover.
+  const [retired, setRetired] = useState(false)
 
   const clearBetError = () => {
     if (betError) setBetError(null)
@@ -480,6 +482,10 @@ const OrderForm = ({
             ? toMajorUnits(data.details.minimumStakeMinor)
             : undefined)
         if (typeof min === 'number' && Number.isFinite(min)) setMinStake(min)
+        if (data?.code === 'MODE_RETIRED') {
+          setRetired(true)
+          return
+        }
         setBetErrorCode(data?.code ?? null)
         setBetError(message)
       } else {
@@ -799,6 +805,11 @@ const OrderForm = ({
         )}
       </div>
 
+      {retired ? (
+        <p className='rounded-lg bg-hover px-3 py-2.5 text-center text-sm font-medium text-black'>
+          This market no longer takes new bets.
+        </p>
+      ) : (
       <Button
         type='button'
         text={
@@ -828,7 +839,8 @@ const OrderForm = ({
         }
         onClick={goToFunds ? () => navigate('/account-wallet') : handleSubmit}
       />
-      {isSignedIn && suspended && (
+      )}
+      {!retired && isSignedIn && suspended && (
         <SuspendedHint className='-mt-2 text-center' />
       )}
     </>
