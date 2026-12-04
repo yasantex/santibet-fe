@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Button } from '../components/globals/Button'
 import ConfirmationModal from '../components/globals/ConfirmationModal'
+import OwnLimits from '../components/saferGambling/OwnLimits'
 import { useResponsibleGambling, useSelfExclude } from '../data_layer/house'
 import { formatMinor } from '../utils/exchange'
 import { betError } from '../utils/house'
@@ -41,7 +42,8 @@ const limitLabel = (key: string) => {
 }
 
 /**
- * Safer gambling: the limits on the customer's account, and self-exclusion.
+ * Safer gambling: the player's own limits, the limits SantiBet sets on the
+ * account, and self-exclusion.
  * A self-exclusion starts at once and can't be lifted or shortened; balances
  * stay withdrawable throughout.
  */
@@ -75,12 +77,14 @@ const ResponsibleGambling = () => {
     <main className='flex w-full flex-col gap-6'>
       <h1 className='text-[18px] font-bold text-black md:text-[28px]'>Safer Gambling</h1>
 
+      <OwnLimits />
+
       <section className='flex flex-col gap-3 rounded-2xl bg-card p-5'>
-        <h2 className='text-base font-bold text-black'>Your limits</h2>
+        <h2 className='text-base font-bold text-black'>Betting limits on your account</h2>
         {isLoading ? (
           <div className='h-24 animate-pulse rounded-lg bg-hover' />
         ) : limits.length === 0 ? (
-          <p className='text-sm text-neutral-10'>No limits are set on your account.</p>
+          <p className='text-sm text-neutral-10'>No betting limits are set on your account.</p>
         ) : (
           <dl className='grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2'>
             {limits.map(([key, value]) => (
@@ -94,8 +98,7 @@ const ResponsibleGambling = () => {
           </dl>
         )}
         <p className='text-xs text-neutral-10'>
-          To change a limit, contact support. Lower limits apply to new bets
-          straight away.
+          These are set by SantiBet. To change one, contact support.
         </p>
       </section>
 

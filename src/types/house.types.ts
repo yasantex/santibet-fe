@@ -253,4 +253,43 @@ export interface ResponsibleGambling {
     startedAt?: string | null
   } | null
   periods?: SelfExclusionPeriod[]
+  /** The player's own limits (PR #419); same shape as GET /limits `data`. */
+  ownLimits?: OwnLimit[]
+}
+
+/** Limits a player sets on themselves. Money kinds are kobo; TIME_DAY is
+ *  minutes (1–1440). Periods run on Lagos time. */
+export type OwnLimitKind =
+  | 'DEPOSIT_DAY'
+  | 'DEPOSIT_WEEK'
+  | 'DEPOSIT_MONTH'
+  | 'LOSS_DAY'
+  | 'LOSS_WEEK'
+  | 'LOSS_MONTH'
+  | 'TIME_DAY'
+
+export interface OwnLimit {
+  kind: OwnLimitKind
+  /** In force now; null = none yet. */
+  value: string | null
+  /** A raise or removal waiting to apply; `value: null` = being removed. */
+  pending: { value: string | null; from: string } | null
+}
+
+export interface OwnLimitsResponse {
+  data: OwnLimit[]
+  kinds: OwnLimitKind[]
+}
+
+export interface SetOwnLimitPayload {
+  kind: OwnLimitKind
+  /** Kobo (or minutes for TIME_DAY) as a string; null removes the limit. */
+  value: string | null
+}
+
+export interface SetOwnLimitResponse {
+  limit: OwnLimit
+  appliesAt: string | null
+  /** True when a raise or removal waits (24h by default). */
+  waited: boolean
 }
