@@ -18,7 +18,7 @@ interface TradePanelProps {
   selectedOutcome?: UiOutcome
   onSelectOutcome: (outcome: UiOutcome) => void
   /** Names the question and the result this market stands for, e.g.
-   *  "Match winner" / "Al Ain FC", in place of the market's own question
+   *  "Match Winner" / "Al Ain FC", in place of the market's own question
    *  (see OrderForm's `pickLabel`). Yes/No still picks the side. */
   pick?: { heading: string; label: string }
   /** Which book to bet on, picked with the page's mode cards. Falls back to
