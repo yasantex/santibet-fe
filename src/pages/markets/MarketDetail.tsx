@@ -227,10 +227,10 @@ const MarketDetail = () => {
   // A single bet unless the player chooses to add this pick to a combo.
   const activeSportsMode = sportsMode ?? 'single'
   // House / Prediction / Exchange, from the market's books (first = default).
-  const { house, sportsExchange, legacyExchange, modes } = useMarketBooks(market?.id)
+  const { house, sportsExchange, legacyExchange, modes, ai } = useMarketBooks(market?.id)
   const activeBook: BookMode =
     bookMode && modes.includes(bookMode) ? bookMode : modes[0]
-  const showBookCards = modes.length > 1 || modes[0] === 'house'
+  const showBookCards = modes.length > 1 || modes[0] !== 'prediction'
 
   const winner = market?.resolvedOutcomeId
     ? market.outcomes.find((o) => o.id === market.resolvedOutcomeId)
@@ -456,6 +456,7 @@ const MarketDetail = () => {
               title={market.title}
               market={market}
               book={sportsExchange}
+              ai={ai}
               selected={
                 selectedOutcome
                   ? { outcomeId: selectedOutcome.id, side: exchangeSide }

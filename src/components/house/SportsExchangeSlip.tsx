@@ -70,7 +70,11 @@ const SportsExchangeSlip = ({
 
   const outcome =
     book.outcomes.find((o) => o.outcomeId === selectedOutcomeId) ?? book.outcomes[0]
-  const open = book.status === 'OPEN' && book.buyEnabled
+  // A 422 MARKET_SUSPENDED on an order (e.g. ADMIN_STOP while `exchange-ai`
+  // is off on AI markets) closes this book here even if the view says open.
+  const [refused, setRefused] = useState<{ bookId: string; reason: string | null } | null>(null)
+  const refusedReason = refused?.bookId === book.bookId ? refused.reason : undefined
+  const open = book.status === 'OPEN' && book.buyEnabled && refusedReason === undefined
 
   const [tab, setTab] = useState<'slip' | 'mine'>('slip')
   const [amount, setAmount] = useState('')
@@ -115,7 +119,7 @@ const SportsExchangeSlip = ({
   const short = isSignedIn && wallet != null && liability > cash
   const oddsValid = odds > 1 && odds <= 100
   const blocked = !open
-    ? suspensionText(book.suspensionReason)
+    ? suspensionText(refusedReason !== undefined ? refusedReason : book.suspensionReason)
     : !oddsValid
       ? 'Enter odds above 1.00'
       : stake <= 0
@@ -154,6 +158,11 @@ const SportsExchangeSlip = ({
     } catch (err) {
       const e = betError(err, 'Unable to place this bet')
       if (e.code) idemKey.current = null
+      if (e.code === 'MARKET_SUSPENDED') {
+        const reason = typeof e.details.reason === 'string' ? e.details.reason : null
+        setRefused({ bookId: book.bookId, reason })
+        return
+      }
       setError({ code: e.code, message: e.message })
     }
   }
@@ -246,7 +255,11 @@ const SportsExchangeSlip = ({
             </div>
           </div>
 
-          {!open && <Notice>{suspensionText(book.suspensionReason)}.</Notice>}
+          {!open && (
+            <Notice>
+              {suspensionText(refusedReason !== undefined ? refusedReason : book.suspensionReason)}.
+            </Notice>
+          )}
 
           {/* Odds */}
           <div className='flex items-center justify-between gap-3'>
