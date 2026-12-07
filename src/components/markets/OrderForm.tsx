@@ -4,6 +4,8 @@ import { useLocation, useNavigate } from 'react-router'
 import { useCookies } from 'react-cookie'
 import { isAxiosError } from 'axios'
 import { useDebounce } from 'use-debounce'
+import { useQueryClient } from '@tanstack/react-query'
+import { HOUSE_MARKET_KEY } from '../../data_layer/house'
 import { Button } from '../globals/Button'
 import { useSantiBetQuery } from '../../data_layer/utils'
 import { useBetQuote, usePlaceBet } from '../../data_layer/bets'
@@ -114,6 +116,7 @@ const OrderForm = ({
   const [minStake, setMinStake] = useState<number | null>(null)
   // 422 MODE_RETIRED: this market stopped taking new bets after the cutover.
   const [retired, setRetired] = useState(false)
+  const queryClient = useQueryClient()
 
   const clearBetError = () => {
     if (betError) setBetError(null)
@@ -451,6 +454,7 @@ const OrderForm = ({
           | {
               message?: string
               code?: string
+              reason?: string
               price?: string
               details?: {
                 minimumStakeNgn?: number
@@ -458,6 +462,13 @@ const OrderForm = ({
               }
             }
           | undefined
+        if (data?.code === 'MARKET_SUSPENDED' && data.reason === 'BOOKS_OPENING') {
+          // An AI market moving from a pool to House / Exchange books: reload
+          // its books so the page switches to the new slips (PR #421).
+          void queryClient.invalidateQueries({ queryKey: HOUSE_MARKET_KEY })
+          setBetError('This market is opening. Try again in a moment.')
+          return
+        }
         if (data?.code === 'PRICE_MOVED') {
           // Re-quote so the form shows the new price and asks to accept it.
           void refetchQuote()

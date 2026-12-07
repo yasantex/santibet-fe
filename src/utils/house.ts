@@ -30,11 +30,12 @@ export const oddsSubLabel = (odds: string | number | null | undefined, format: O
 
 /** Why a book isn't taking bets, in customer words. */
 export const SUSPENSION_TEXT: Record<string, string> = {
-  FEED_STALE: 'Odds are being updated',
+  // AI markets: a late AI check pauses the House book until the next one.
+  FEED_STALE: 'Paused while odds are updated',
   FEED_MISSING: 'No odds for this market yet',
   ADMIN_STOP: 'Betting is paused on this market',
   EMERGENCY_STOP: 'Betting is paused',
-  PRICE_DIVERGENCE: 'Odds are being checked',
+  PRICE_DIVERGENCE: 'Paused while odds are checked',
   LIVE_PENDING: 'Waiting for live odds',
   GOAL: 'Goal! Odds are being updated',
   VAR: 'VAR check. Odds are being updated',
@@ -43,6 +44,8 @@ export const SUSPENSION_TEXT: Record<string, string> = {
   FEED_HALTED: 'Live odds are paused',
   LIVE_ENDED: 'Live betting has ended',
   IN_PLAY: 'The Exchange closes at kick-off',
+  // An AI market switching from a pool to its new books (PR #421).
+  BOOKS_OPENING: 'This market is opening. Try again in a moment',
 }
 
 export const suspensionText = (reason?: string | null) =>
@@ -124,6 +127,9 @@ export const betError = (error: unknown, fallback: string): BetError => {
       message = `${over ? `${over} ` : ''}The most you can stake is ${formatMinor(max)}.`
     } else if (over) {
       message = over
+    } else if (data.scope === 'AI_TOTAL') {
+      // SantiBet's limit across all AI markets (PR #421).
+      message = 'This bet is over the limit right now.'
     }
   }
   if (code === 'MARKET_SUSPENDED' && typeof data.reason === 'string') {

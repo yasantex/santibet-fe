@@ -60,10 +60,14 @@ const SportsExchangeTable = ({
   book,
   selected,
   onPick,
+  ai = false,
 }: {
   title: string
   market: UiMarket
   book: MarketBookView
+  /** An AI market: the guide price is the market's current chance, and
+   *  SantiBet never matches orders (no Hybrid), so they wait for a player. */
+  ai?: boolean
   selected?: { outcomeId: string; side: BackLay }
   onPick: (outcomeId: string, side: BackLay) => void
 }) => {
@@ -118,7 +122,7 @@ const SportsExchangeTable = ({
                         </span>
                         {ex?.referenceProbability != null && (
                           <span className='block text-[11px] font-medium text-neutral-10'>
-                            Ref {Math.round(ex.referenceProbability * 100)}%
+                            {ai ? 'Guide' : 'Ref'} {Math.round(ex.referenceProbability * 100)}%
                           </span>
                         )}
                       </span>
@@ -152,8 +156,10 @@ const SportsExchangeTable = ({
         </table>
       </div>
       <p className='text-xs text-neutral-10'>
-        Back: you win if it happens. Lay: you win if it doesn’t. “Ref” is the
-        bookmaker chance with their margin removed.
+        Back: you win if it happens. Lay: you win if it doesn’t.{' '}
+        {ai
+          ? '“Guide” is the market’s current chance. Your order waits until another customer matches it.'
+          : '“Ref” is the bookmaker chance with their margin removed.'}
       </p>
     </section>
   )

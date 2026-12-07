@@ -305,7 +305,7 @@ const MultiChoiceEventView = ({
   const { modes: selectedModes } = useMarketBooks(selectedMarket?.id)
   const modes: BookMode[] =
     exchangeOn || selectedModes.includes('exchange')
-      ? [selectedModes[0], 'exchange']
+      ? [...new Set<BookMode>([selectedModes[0], 'exchange'])]
       : [selectedModes[0]]
   const activeBook: BookMode =
     bookMode && modes.includes(bookMode) ? bookMode : modes[0]
