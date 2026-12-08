@@ -89,6 +89,8 @@ const CODE_TEXT: Record<string, string> = {
   COMBO_CORRELATED_LEGS: 'Only one selection per match can go in a combo.',
   COMBO_LEG_NOT_APPROVED: 'One of these selections can’t go in a combo.',
   COMBO_LEG_LIVE: 'Live selections can’t go in a combo.',
+  // A Polymarket leg with no live quote when the combo was placed.
+  COMBO_LEG_UNAVAILABLE: 'One of these selections has no price right now. Remove it or try again shortly.',
   CASH_OUT_NOT_AVAILABLE: 'Cash Out isn’t available on this bet right now.',
   CASH_OUT_VALUE_MOVED: 'The Cash Out value changed. Check the new amount.',
   ALREADY_EXCLUDED: 'You’re already excluded for at least that long.',
