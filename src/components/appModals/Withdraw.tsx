@@ -278,6 +278,9 @@ const Withdraw = ({
 
   // Only winnings can be withdrawn; deposits have to be bet first.
   const winningBalance = withdrawableBalance(wallet)
+  // Its House part is withdrawn free; the fee applies only to the Exchange part.
+  const houseWinnings = toMajorUnits(wallet?.withdrawableHouse ?? 0)
+  const exchangeWinnings = toMajorUnits(wallet?.withdrawableExchange ?? 0)
 
   // The fee, the total debit and the server's minimum for the amount typed.
   // Debounced: the quote endpoint is rate-limited. Withdrawals carry no
@@ -507,9 +510,18 @@ const Withdraw = ({
                   </button>
                 )}
               </p>
+              {exchangeWinnings > 0 && (
+                <p className='text-xs font-medium text-black'>
+                  {formatCurrency(houseWinnings, wallet?.currency)} free to
+                  withdraw ·{' '}
+                  {formatCurrency(exchangeWinnings, wallet?.currency)} from
+                  Exchange (fee applies)
+                </p>
+              )}
               <p className='text-xs text-neutral-10'>
                 Only winnings can be withdrawn. Deposits have to be bet first.
-                The withdrawal fee is taken from this balance on top of the
+                House winnings are withdrawn free and are used first. The
+                withdrawal fee applies only to Exchange winnings, on top of the
                 amount you request.
               </p>
             </div>
@@ -629,6 +641,24 @@ const Withdraw = ({
                     {formatCurrency(quotedDebit ?? 0, wallet?.currency)}
                   </span>
                 </div>
+                {/* Why there is, or isn't, a fee: it applies only to the part
+                    paid from Exchange winnings (House is used first). */}
+                {quotedFee > 0 ? (
+                  <p className='text-xs text-neutral-10'>
+                    {formatCurrency(quotedFee, wallet?.currency)} fee:{' '}
+                    {formatCurrency(
+                      toMajorUnits(quoteForAmount.fromExchangeWinnings ?? 0),
+                      wallet?.currency,
+                    )}{' '}
+                    of this comes from Exchange winnings.
+                  </p>
+                ) : (
+                  exchangeWinnings > 0 && (
+                    <p className='text-xs text-success'>
+                      Free: paid from your House winnings.
+                    </p>
+                  )
+                )}
               </div>
             )}
             {Number(wallet?.bonus ?? 0) + Number(wallet?.bonusLocked ?? 0) > 0 && (

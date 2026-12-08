@@ -11,6 +11,11 @@ export interface WalletBalance {
    *  has to be bet first. A withdrawal's fee is taken from this on top of the
    *  amount requested. */
   withdrawable?: string
+  /** Kobo: the part of `withdrawable` won on House bets. Withdrawn free. */
+  withdrawableHouse?: string
+  /** Kobo: the part of `withdrawable` won on matched Exchange bets. The
+   *  withdrawal fee applies only to this part (House is used first). */
+  withdrawableExchange?: string
   /** Kobo: the most this user can ask to withdraw right now, after the fee
    *  and the per-withdrawal maximum. `"0"` when they
    *  can't reach the minimum. Use it for "Max", not `withdrawable`. */
@@ -75,8 +80,13 @@ export interface WithdrawalBreakdown {
 export interface WithdrawalChargesQuote {
   /** What the player asked for. */
   amount: string
-  /** The withdrawal fee, on top of the amount. */
+  /** The withdrawal fee, on top of the amount. `"0"` when the amount fits
+   *  inside House winnings: the fee applies only to the Exchange part. */
   fee: string
+  /** How much of `totalDebit` comes from House winnings (used first). */
+  fromHouseWinnings?: string
+  /** How much of `totalDebit` comes from Exchange winnings (fee included). */
+  fromExchangeWinnings?: string
   /** What reaches the bank or address. Equal to `amount`. */
   netPayable: string
   /** What leaves the wallet: `amount + fee`. */
@@ -187,6 +197,9 @@ export interface WithdrawalRecord extends WithdrawalBreakdown {
   dispatchedAt: string | null
   completedAt: string | null
   codeRequired: boolean
+  /** Kobo: how much of `totalDebit` came from Exchange winnings. `"0"` on
+   *  withdrawals made before the House/Exchange split. */
+  fromExchangeWinnings?: string
 }
 
 export interface RequestWithdrawalRequest {
