@@ -17,7 +17,6 @@ import { showWarningToast } from '../../utils/toastUtils'
 import { useQueryClient } from '@tanstack/react-query'
 import { useDebounce } from 'use-debounce'
 import { useWithdrawalQuote } from '../../data_layer/wallet'
-import WithdrawalCharges from '../account/WithdrawalCharges'
 import ConfirmWithdrawal from './ConfirmWithdrawal'
 import { useNavigate } from 'react-router'
 import { KYC_PATH } from '../../utils/authRedirect'
@@ -213,7 +212,7 @@ const Withdraw = ({
             showVerificationRequired(errorData)
             return
           }
-          // The balance can't cover amount + fee + charges: back to the
+          // The balance can't cover amount + fee: back to the
           // amount, with the server's own figures.
           if (errorData?.code === 'EXCEEDS_WINNINGS_BALANCE') {
             const requested = toMajorUnits(errorData.requested ?? 0)
@@ -221,7 +220,7 @@ const Withdraw = ({
             handleBackToForm()
             setAmountError(
               requested > available
-                ? `You need ${formatCurrency(requested - available)} more to withdraw this amount, including charges and fees. Withdrawable: ${formatCurrency(available)}.`
+                ? `You need ${formatCurrency(requested - available)} more to withdraw this amount, including the fee. Withdrawable: ${formatCurrency(available)}.`
                 : 'Amount exceeds your withdrawable balance',
             )
             return
@@ -280,10 +279,9 @@ const Withdraw = ({
   // Only winnings can be withdrawn; deposits have to be bet first.
   const winningBalance = withdrawableBalance(wallet)
 
-  // Fee, statutory charges (NRC, State Regulator, SantiBet commission) and
-  // the server's minimum for the amount typed. Debounced: the quote endpoint
-  // is rate-limited. The backend leaves `deductions` out while the charges are
-  // switched off, and then nothing extra shows.
+  // The fee, the total debit and the server's minimum for the amount typed.
+  // Debounced: the quote endpoint is rate-limited. Withdrawals carry no
+  // statutory charges: betting charges come off winnings on the bet slip.
   const [debouncedAmount] = useDebounce(amount, 500)
   const debouncedNumeric = Number(debouncedAmount)
   const chargesKobo =
@@ -303,19 +301,16 @@ const Withdraw = ({
     chargesQuote.amount === chargesKobo
       ? chargesQuote
       : null
-  const charges = quoteForAmount?.deductions?.length ? quoteForAmount : null
-  const chargesTotal = toMajorUnits(charges?.totalDeductions ?? 0)
-  // The withdrawal fee, when the quote returns it.
+  // The withdrawal fee, on top of the amount.
   const quotedFee = toMajorUnits(quoteForAmount?.fee ?? 0)
-  // Everything that leaves the wallet, from the server. Older responses don't
-  // send it; the parts are added up then (charges only count when on top).
+  // Everything that leaves the wallet (amount + fee), from the server.
   const quotedDebit =
     quoteForAmount?.totalDebit != null
       ? toMajorUnits(quoteForAmount.totalDebit)
       : null
 
-  // The most this user can ask for right now, net of the fee, any charges
-  // and the per-withdrawal maximum (the quote's figure is the fresher one).
+  // The most this user can ask for right now, net of the fee and the
+  // per-withdrawal maximum (the quote's figure is the fresher one).
   // Not `withdrawable`: asking for all of that fails once the fee is added.
   const maxWithdrawalMinor =
     quoteForAmount?.maxAmount ?? wallet?.maxWithdrawal ?? null
@@ -339,21 +334,17 @@ const Withdraw = ({
     if (maxWithdrawal != null && numeric > maxWithdrawal) {
       setAmountError(
         maxWithdrawal > 0
-          ? `The most you can withdraw right now is ${formatCurrency(maxWithdrawal, wallet?.currency)}, after fees and charges.`
-          : 'Your withdrawable balance is below the minimum withdrawal once fees and charges are added.',
+          ? `The most you can withdraw right now is ${formatCurrency(maxWithdrawal, wallet?.currency)}, after the fee.`
+          : 'Your withdrawable balance is below the minimum withdrawal once the fee is added.',
       )
       return null
     }
-    // The fee and charges come out of the same balance. The server still has
-    // the final say (EXCEEDS_WINNINGS_BALANCE), e.g. if the quote is stale.
-    const debit =
-      quotedDebit ??
-      numeric +
-        (charges?.deductionsIncluded ? 0 : chargesTotal) +
-        quotedFee
+    // The fee comes out of the same balance. The server still has the final
+    // say (EXCEEDS_WINNINGS_BALANCE), e.g. if the quote is stale.
+    const debit = quotedDebit ?? numeric + quotedFee
     if (debit > winningBalance) {
       setAmountError(
-        `You need ${formatCurrency(debit - winningBalance)} more to withdraw this amount, including fees and charges. Withdrawable: ${formatCurrency(winningBalance)}.`,
+        `You need ${formatCurrency(debit - winningBalance)} more to withdraw this amount, including the fee. Withdrawable: ${formatCurrency(winningBalance)}.`,
       )
       return null
     }
@@ -612,18 +603,18 @@ const Withdraw = ({
                 </span>
               </div>
             )}
-            {charges && !amountError && (
-              <div className='-mt-1 rounded-lg border border-border p-3'>
-                <WithdrawalCharges
-                  breakdown={charges}
-                  amount={charges.amount}
-                  fee={charges.fee}
-                />
-              </div>
-            )}
-            {!charges && quoteForAmount?.totalDebit != null && !amountError && (
-              // No statutory charges: just the fee and what leaves the wallet.
+            {quoteForAmount && !amountError && (
+              // What they receive, the fee and what leaves the wallet.
               <div className='-mt-1 flex flex-col gap-2 rounded-lg border border-border p-3 text-sm'>
+                <div className='flex justify-between gap-4 font-medium text-neutral-10'>
+                  <p>You'll receive</p>
+                  <span className='text-black'>
+                    {formatCurrency(
+                      toMajorUnits(quoteForAmount.netPayable),
+                      wallet?.currency,
+                    )}
+                  </span>
+                </div>
                 {quotedFee > 0 && (
                   <div className='flex justify-between gap-4 font-medium text-neutral-10'>
                     <p>Withdrawal fee</p>
@@ -635,10 +626,7 @@ const Withdraw = ({
                 <div className='flex justify-between gap-4 font-semibold text-black'>
                   <p>Total from your wallet</p>
                   <span>
-                    {formatCurrency(
-                      toMajorUnits(quoteForAmount.totalDebit),
-                      wallet?.currency,
-                    )}
+                    {formatCurrency(quotedDebit ?? 0, wallet?.currency)}
                   </span>
                 </div>
               </div>

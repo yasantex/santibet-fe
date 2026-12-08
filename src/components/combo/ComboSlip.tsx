@@ -21,6 +21,7 @@ import OrderForm from '../markets/OrderForm'
 import useAuthNavigate from '../../hooks/useAuthNavigate'
 import { useSantiBetQuery } from '../../data_layer/utils'
 import { showSuccessToast } from '../../utils/toastUtils'
+import { betError } from '../../utils/house'
 import {
   NAIRA,
   formatCurrency,
@@ -440,8 +441,10 @@ const ComboSlip = ({
       setError(
         isAxiosError(err)
           ? (accountRefusalText(err.response?.data) ??
-            err.response?.data?.message ??
-            'Could not place your combo. Odds may have moved. Try again.')
+            betError(
+              err,
+              'Could not place your combo. Odds may have moved. Try again.',
+            ).message)
           : 'Could not place your combo.',
       )
     }

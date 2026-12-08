@@ -3,8 +3,9 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { Calendar03Icon, ChartLineData02Icon } from '@hugeicons/core-free-icons'
 import { useOddsFormat } from '../../hooks/useOddsFormat'
 import TradePanel from './TradePanel'
-import MarketInfoTabs from './MarketInfoTabs'
+import MarketInfoAccordion from './MarketInfoAccordion'
 import { useMarketChart } from '../../data_layer/markets'
+import GameLines from './GameLines'
 import EventOutcomesChart from './EventOutcomesChart'
 import BookModeCards, { type BookMode } from '../exchange/BookModeCards'
 import ExchangeTable, { type ExchangeTableRow } from '../exchange/ExchangeTable'
@@ -24,7 +25,6 @@ import {
   matchResultChoices,
 } from '../../utils/marketDisplay'
 import { formatNairaCompact } from '../../utils/functions'
-import { shortOutcomeLabel, teamsFromTitle } from '../../utils/teamNames'
 import type { UiEvent, UiMarket, UiOutcome } from '../../types/market.types'
 
 const formatEndDate = (iso?: string) => {
@@ -133,69 +133,7 @@ const ChoiceRow = ({
 type MatchChoice = {
   market: UiMarket
   outcome: UiOutcome
-  /** Full name, for the tooltip and the resolved line. */
   label: string
-  /** Button label: team code or "DRAW" (e.g. ARS / DRAW / BVB). */
-  code: string
-}
-
-/**
- * A match imported as one Yes/No market per result ("Arsenal", "Draw",
- * "Dortmund") is one question, so it reads as one card with a button per
- * result, as on Polymarket. Each button buys that result's Yes; the order
- * panel still offers No.
- */
-const MatchWinnerCard = ({
-  choices,
-  selectedMarketId,
-  onSelect,
-}: {
-  choices: MatchChoice[]
-  selectedMarketId?: string
-  onSelect: (market: UiMarket, outcome?: UiOutcome) => void
-}) => {
-  const { priceLabel } = useOddsFormat()
-  const volume = choices.reduce((sum, c) => sum + (c.market.volume || 0), 0)
-  const settled = choices.find((c) => c.market.resolvedOutcomeId === c.outcome.id)
-
-  return (
-    <div className='flex flex-col gap-4 rounded-xl border border-border p-4 md:flex-row md:items-center md:justify-between md:p-5'>
-      <div className='flex flex-col gap-0.5'>
-        <span className='text-base font-semibold text-black'>Match winner</span>
-        <span className='text-xs text-neutral-10'>
-          {settled
-            ? `Resolved · ${settled.label}`
-            : `${formatNairaCompact(volume)} Vol.`}
-        </span>
-      </div>
-      <div
-        className='grid gap-2 md:w-[460px]'
-        style={{ gridTemplateColumns: `repeat(${choices.length}, minmax(0, 1fr))` }}
-      >
-        {choices.map(({ market, outcome, label, code }) => {
-          const selected = market.id === selectedMarketId
-          const open = market.status === 'open'
-          return (
-            <button
-              key={market.id}
-              type='button'
-              disabled={!open}
-              title={label}
-              onClick={() => onSelect(market, outcome)}
-              className={`flex min-w-0 cursor-pointer flex-col items-center gap-0.5 rounded-lg border px-2 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-                selected
-                  ? 'border-brand-green bg-brand-green text-text-black'
-                  : 'border-border bg-card text-black hover:border-brand-green/60'
-              }`}
-            >
-              <span className='w-full truncate text-center'>{code}</span>
-              <span className='tabular-nums'>{priceLabel(market, outcome)}</span>
-            </button>
-          )
-        })}
-      </div>
-    </div>
-  )
 }
 
 /** The selected choice's Rules and Recent Trades, below the list. */
@@ -209,11 +147,13 @@ const SelectedMarketInfo = ({
   // Same history the market page reads its trades from ('1w' is the range the
   // event chart loads, so the Yes side is usually already cached).
   const { data: chart } = useMarketChart(market.id, outcomeId, '1w')
-  return <MarketInfoTabs rules={market.rules} trades={chart?.trades} />
+  return <MarketInfoAccordion rules={market.rules} trades={chart?.trades} />
 }
 
 interface MultiChoiceEventViewProps {
   event: UiEvent
+  /** A match's every market, its "More Markets" included (see useFullEvent). */
+  allMarkets?: UiMarket[]
   /** Start on this choice (opened from one market's link). */
   initialMarketId?: string
   initialOutcomeId?: string
@@ -227,6 +167,7 @@ interface MultiChoiceEventViewProps {
  */
 const MultiChoiceEventView = ({
   event,
+  allMarkets = event.markets,
   initialMarketId,
   initialOutcomeId,
 }: MultiChoiceEventViewProps) => {
@@ -240,18 +181,10 @@ const MultiChoiceEventView = ({
   )
   const labels = useMemo(() => eventMarketLabels(markets), [markets])
   // A match's Home / Draw / Away, in the event's own order.
-  const matchChoices = useMemo<MatchChoice[] | null>(() => {
-    const choices = matchResultChoices(event)
-    if (!choices) return null
-    // Team codes as on the live cards: the API's short name, else one made
-    // from the name ("Arsenal FC" → "ARS").
-    const teams = event.teams?.length && event.teams.length >= 2 ? event.teams : null
-    const shorten = shortOutcomeLabel(
-      teams ? teams.map((t) => t.name) : teamsFromTitle(event.title),
-      teams ? teams.map((t) => t.shortName) : [],
-    )
-    return choices.map((c) => ({ ...c, code: shorten(c.label).toUpperCase() }))
-  }, [event])
+  const matchChoices = useMemo<MatchChoice[] | null>(
+    () => matchResultChoices(event),
+    [event],
+  )
   const [pick, setPick] = useState<{ marketId?: string; outcomeId?: string }>({
     marketId: initialMarketId,
     outcomeId: initialOutcomeId,
@@ -259,7 +192,11 @@ const MultiChoiceEventView = ({
   const [sheetOpen, setSheetOpen] = useState(false)
 
   const selectedMarket =
-    markets.find((m) => m.id === pick.marketId) ?? markets[0]
+    markets.find((m) => m.id === pick.marketId) ??
+    (matchChoices
+      ? allMarkets.find((m) => m.id === pick.marketId)
+      : undefined) ??
+    markets[0]
   const selectedOutcome =
     selectedMarket?.outcomes.find((o) => o.id === pick.outcomeId) ??
     selectedMarket?.yes
@@ -313,11 +250,12 @@ const MultiChoiceEventView = ({
     (r) => r.marketId === selectedMarket?.id,
   )
 
-  const volume = event.markets.reduce((sum, m) => sum + (m.volume || 0), 0)
+  const volume = (matchChoices ? allMarkets : event.markets).reduce((sum, m) => sum + (m.volume || 0), 0)
   const endDate = formatEndDate(event.closeTime || markets[0]?.closeTime)
 
   const panel = selectedMarket && (
     <TradePanel
+      key={matchChoices && !selectedChoice ? selectedMarket.id : 'choice'}
       market={selectedMarket}
       selectedOutcome={selectedOutcome}
       onSelectOutcome={(o) =>
@@ -325,7 +263,7 @@ const MultiChoiceEventView = ({
       }
       pick={
         selectedChoice
-          ? { heading: 'Match winner', label: selectedChoice.label }
+          ? { heading: 'Match Winner', label: selectedChoice.label }
           : undefined
       }
       book={activeBook === 'exchange' && !selectedOnExchange ? modes[0] : activeBook}
@@ -373,7 +311,7 @@ const MultiChoiceEventView = ({
           {!matchChoices && <span>{markets.length} markets</span>}
         </div>
 
-        {activeBook === 'exchange' && exchangeOn ? (
+        {activeBook === 'exchange' && exchangeOn && (
           <ExchangeTable
             title={matchChoices ? 'Match Winner' : event.title}
             rows={exchangeRows}
@@ -383,13 +321,18 @@ const MultiChoiceEventView = ({
               if (m) select(m, m.yes)
             }}
           />
-        ) : matchChoices ? (
-          <MatchWinnerCard
-            choices={matchChoices}
+        )}
+        {matchChoices ? (
+          <GameLines
+            event={event}
+            markets={allMarkets}
             selectedMarketId={selectedMarket?.id}
-            onSelect={select}
+            selectedOutcomeId={selectedOutcome?.id}
+            onPick={(m, o, moved) =>
+              moved ? setPick({ marketId: m.id, outcomeId: o.id }) : select(m, o)
+            }
           />
-        ) : (
+        ) : activeBook === 'exchange' && exchangeOn ? null : (
           <div className='-mt-3 flex flex-col'>
             {markets.map((m) => (
               <ChoiceRow
@@ -423,7 +366,11 @@ const MultiChoiceEventView = ({
       <ModalComponent
         open={sheetOpen}
         handleClose={() => setSheetOpen(false)}
-        title={labels.get(selectedMarket?.id ?? '') ?? event.title}
+        title={
+          labels.get(selectedMarket?.id ?? '') ??
+          selectedMarket?.title ??
+          event.title
+        }
         className='max-w-md'
       >
         {panel}

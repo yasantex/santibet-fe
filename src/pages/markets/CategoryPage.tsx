@@ -24,6 +24,7 @@ import {
   useEventsInfinite,
   useLiveBets,
   useLobbyCategories,
+  useTopLeagueEvents,
   SEARCH_DEBOUNCE_MS,
   type EventQueryParams,
 } from '../../data_layer/markets'
@@ -34,6 +35,12 @@ import {
   marketSport,
   withoutMoreMarketsDuplicates,
 } from '../../utils/marketDisplay'
+import {
+  leagueName,
+  orderedTopLeagues,
+  topLeagueByName,
+  topLeagueOf,
+} from '../../utils/footballLeagues'
 import { formatCompact } from '../../utils/functions'
 import { categoryTopics, type CategoryTopic } from '../../utils/constants'
 import type { UiEvent, UiMarket, UiOutcome } from '../../types/market.types'
@@ -81,7 +88,9 @@ const OTHER = 'Other'
 // The API-Sports feed calls it Football; the Polymarket subcategory, Soccer.
 // One sport, shown as Football.
 const SPORT_ALIASES: Record<string, string> = { soccer: 'football' }
-const SPORT_LABELS: Record<string, string> = { football: 'Football' }
+// The feed's name for football (`?sport=`).
+const FOOTBALL = 'Football'
+const SPORT_LABELS: Record<string, string> = { football: FOOTBALL }
 const sportKey = (name: string) => {
   const key = name.trim().toLowerCase()
   return SPORT_ALIASES[key] ?? key
@@ -93,22 +102,22 @@ type SportGroup = {
   leagues: { name: string; count: number }[]
 }
 
-/** Markets → sport → league, with counts, busiest first. */
+/** Markets → sport → league, with match counts, busiest first. */
 const groupSports = (markets: UiMarket[]): SportGroup[] => {
-  const sports = new Map<string, Map<string, number>>()
+  const sports = new Map<string, Map<string, Set<string>>>()
   for (const m of markets) {
     const sport = marketSport(m) ?? OTHER
     const league = marketLeague(m)
     if (!sports.has(sport)) sports.set(sport, new Map())
     const leagues = sports.get(sport)!
-    leagues.set(league, (leagues.get(league) ?? 0) + 1)
+    leagues.set(league, (leagues.get(league) ?? new Set()).add(m.eventId || m.id))
   }
   return [...sports.entries()]
     .map(([sport, leagues]) => ({
       sport,
-      count: [...leagues.values()].reduce((a, b) => a + b, 0),
+      count: [...leagues.values()].reduce((sum, ids) => sum + ids.size, 0),
       leagues: [...leagues.entries()]
-        .map(([name, count]) => ({ name, count }))
+        .map(([name, ids]) => ({ name, count: ids.size }))
         .sort((a, b) => b.count - a.count),
     }))
     .sort((a, b) => b.count - a.count)
@@ -125,7 +134,7 @@ type SportNavItem = {
   leagues: { name: string; count: number }[]
 }
 const marketLeague = (market: UiMarket): string =>
-  (market.subtitle ?? '').trim() || OTHER
+  leagueName(market) || OTHER
 
 const CategoryPage = () => {
   const { category: routeCategory } = useParams<{ category?: string }>()
@@ -205,7 +214,11 @@ const CategoryPage = () => {
   // in the URL (?sport=&league=) so leaving for a match and pressing Back
   // returns to the same league instead of the Sports landing view (UAT-05-01).
   const activeSport = isSports ? searchParams.get('sport') : null
-  const activeLeague = activeSport ? searchParams.get('league') : null
+  const leagueParam = activeSport ? searchParams.get('league') : null
+  // A top football league is loaded by itself (see useTopLeagueEvents).
+  const activeTopLeague =
+    activeSport === FOOTBALL ? topLeagueByName(leagueParam) : undefined
+  const activeLeague = activeTopLeague?.name ?? leagueParam
   // Each pick is its own history entry (no `replace`), so Back steps
   // match → league → sport → all sports, one level at a time.
   const changeSportsNav = (nav: {
@@ -242,10 +255,10 @@ const CategoryPage = () => {
 
   const {
     data,
-    isLoading,
-    isError,
+    isLoading: feedLoading,
+    isError: feedFailed,
     fetchNextPage,
-    hasNextPage,
+    hasNextPage: feedHasNextPage,
     isFetchingNextPage,
   } = useEventsInfinite(
     {
@@ -261,6 +274,22 @@ const CategoryPage = () => {
     { keepPrevious: !!searchQuery },
   )
   const { isFavorite, toggle: toggleFavorite } = useFavorites()
+
+  // Football's top leagues, every open match.
+  const { events: topLeagueEvents, isLoading: topLeaguesLoading } =
+    useTopLeagueEvents(isSports, activeTopLeague)
+  const topLeagueMarkets = useMemo(
+    () =>
+      topLeagueEvents
+        .flatMap((e) => e.markets)
+        .filter((m) => m.status !== 'closed' && m.yes),
+    [topLeagueEvents],
+  )
+  // A top league's page needs only its own matches, all loaded already.
+  const ownLeagueFeed = !!activeTopLeague && !searchQuery
+  const isLoading = ownLeagueFeed ? topLeaguesLoading : feedLoading
+  const isError = !ownLeagueFeed && feedFailed
+  const hasNextPage = !ownLeagueFeed && feedHasNextPage
 
   // Crypto's live bets (rolling "Up or Down" rounds + anything in-play) get
   // their own section, so they're left out of the regular grid below.
@@ -439,8 +468,26 @@ const CategoryPage = () => {
         })
       }
     }
+    // Football: the top leagues that have matches, then the rest by count.
+    const football = items.get('football')
+    if (football) {
+      const top = orderedTopLeagues(topLeagueMarkets)
+        .map((l) => ({
+          name: l.name,
+          // A match's "More Markets" event isn't another match.
+          count: withoutMoreMarketsDuplicates(
+            topLeagueEvents.filter((e) => e.markets[0] && topLeagueOf(e.markets[0]) === l),
+          ).length,
+        }))
+        .filter((l) => l.count > 0)
+      football.dataSport = FOOTBALL
+      football.leagues = [
+        ...top,
+        ...football.leagues.filter((l) => !top.some((t) => t.name === l.name)),
+      ]
+    }
     return [...items.values()].sort((a, b) => b.count - a.count)
-  }, [isSports, subcategories, treeSports])
+  }, [isSports, subcategories, treeSports, topLeagueEvents, topLeagueMarkets])
 
   // Which sports are expanded to show their leagues (collapsed by default so
   // one sport's long league list doesn't push the others off screen).
@@ -476,19 +523,47 @@ const CategoryPage = () => {
   const selectLeague = (item: SportNavItem, league: string) =>
     changeSportsNav({ sub: null, sport: item.dataSport, league })
 
+  // All sports and Football include every top-league match, however far down
+  // the feed it is.
+  const isFootballView =
+    isSports &&
+    !activeLeague &&
+    (activeSub
+      ? sportKey(activeSub.name) === 'football'
+      : !activeSport || activeSport === FOOTBALL)
+
   const byTopic = useMemo(() => {
     if (isSports) {
-      return byCategory.filter((m) => {
+      if (ownLeagueFeed)
+        return topLeagueMarkets.filter((m) => topLeagueOf(m) === activeTopLeague)
+      if (activeTopLeague)
+        return byCategory.filter((m) => topLeagueOf(m) === activeTopLeague)
+      const added = isFootballView && !searchQuery ? topLeagueMarkets : []
+      const addedIds = new Set(added.map((m) => m.id))
+      const feed = byCategory.filter((m) => {
+        if (addedIds.has(m.id)) return false
         if (activeSport && (marketSport(m) ?? OTHER) !== activeSport)
           return false
         if (activeLeague && marketLeague(m) !== activeLeague) return false
         return true
       })
+      return [...added, ...feed]
     }
     return activePattern
       ? byCategory.filter((m) => matchesTopic(m, activePattern))
       : byCategory
-  }, [isSports, byCategory, activeSport, activeLeague, activePattern])
+  }, [
+    isSports,
+    byCategory,
+    activeSport,
+    activeLeague,
+    activeTopLeague,
+    activePattern,
+    ownLeagueFeed,
+    topLeagueMarkets,
+    isFootballView,
+    searchQuery,
+  ])
 
   // The search itself runs server-side (see `q` above).
   // Time filters come from the loaded markets, so each category only offers
@@ -544,7 +619,8 @@ const CategoryPage = () => {
   // elsewhere it opens the market to trade singly.
   const combo = useComboSlip()
   const handleOutcome = (m: UiMarket, o: UiOutcome) => {
-    if (isSportsMarket(m)) combo.toggle(m, o)
+    // Polymarket's soccer matches take combos too (BE, 2026-12-07).
+    if (isSportsMarket(m) || m.categorySlug === 'sports-soccer') combo.toggle(m, o)
     else goToTrade(m, o)
   }
 
@@ -917,7 +993,11 @@ const CategoryPage = () => {
         ) : (
           <>
             {isSports && !isLoading ? (
-              <SportsMatchList markets={filtered} onPick={handleOutcome} />
+              <SportsMatchList
+                markets={filtered}
+                onPick={handleOutcome}
+                leadChampionsLeague={isFootballView && !activeTime}
+              />
             ) : (
             <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3'>
               {isLoading

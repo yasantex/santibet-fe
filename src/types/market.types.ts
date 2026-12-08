@@ -230,6 +230,10 @@ export interface UiMarket {
    *  market was normalized from an event feed; used to give generic market
    *  titles ("Match Winner") their game/event context on cards. */
   eventTitle?: string
+  /** The match, when this market is in its "More Markets" event. */
+  parentEventId?: string | null
+  /** Football: the event's league, stamped from the event feed. */
+  league?: { slug: string; name: string } | null
   /** Parent event's teams (with logos), stamped from the event feed. Absent on
    *  markets fetched on their own — the single-market endpoint omits them. */
   teams?: EventTeam[] | null
@@ -276,6 +280,8 @@ export interface UiEvent {
   categorySlug?: string
   closeTime: string
   slug?: string
+  /** A "<match> - More Markets" event: the match it belongs to. */
+  parentEventId?: string | null
   imageUrl?: string | null
   live?: boolean
   liveState?: LiveState | null
@@ -375,6 +381,8 @@ export interface LobbyEvent {
   provider: 'KALSHI' | 'POLYMARKET'
   category: LobbyCategoryRef | null
   closeTime: string
+  parentEventId?: string | null
+  league?: { slug: string; name: string; country: string | null } | null
   featured: boolean
   hot?: boolean // operator-curated hot pick (admin → Events → Hot pick)
   live?: boolean
