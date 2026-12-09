@@ -43,7 +43,8 @@ export const teamCodes = (
   teams: string[],
   known: (string | null | undefined)[] = [],
 ) => {
-  if (teams.length && teams.every((_, i) => known[i]))
+  // Some feeds repeat the name as the code ("Cowboys"); make one instead.
+  if (teams.length && teams.every((_, i) => known[i] && known[i]!.length <= 4))
     return known.map((k) => k!.toUpperCase())
   const codes = teams.map(abbreviate)
   const clash = codes.some((c, i) => codes.indexOf(c) !== i)

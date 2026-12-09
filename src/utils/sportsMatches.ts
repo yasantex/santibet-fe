@@ -1,3 +1,4 @@
+import { isChampionsLeagueWeek, leagueName, TOP_LEAGUES } from './footballLeagues'
 import { groupedChoices, YES_LABELS } from './marketDisplay'
 import { shortOutcomeLabel, teamsFromTitle } from './teamNames'
 import type { EventTeam, UiMarket, UiOutcome } from '../types/market.types'
@@ -5,10 +6,10 @@ import type { EventTeam, UiMarket, UiOutcome } from '../types/market.types'
 export type MatchColumn = 'moneyline' | 'spread' | 'total' | 'btts'
 
 export const MATCH_COLUMN_LABELS: Record<MatchColumn, string> = {
-  moneyline: 'Moneyline',
+  moneyline: 'Match Winner',
   spread: 'Spread',
-  total: 'Total',
-  btts: 'Both score',
+  total: 'Over/Under',
+  btts: 'Both teams to score',
 }
 
 /** One button in a match row: which market/outcome it bets, and its text. */
@@ -32,7 +33,6 @@ export type SportsMatch = {
   kickoff: number
   live: boolean
   volume: number
-  marketCount: number
   cells: Partial<Record<MatchColumn, MatchPick[]>>
   /** Picks for a match with no moneyline: its main market's outcomes. */
   fallback?: MatchPick[]
@@ -57,17 +57,34 @@ const kickoffOf = (ms: UiMarket[]) => {
 export const hasKickoff = (m: Pick<SportsMatch, 'kickoff'>) =>
   Number.isFinite(m.kickoff) && m.kickoff > 0
 
-/** The line closest to a coin flip — the "main" spread or total. */
-const mainLine = (markets: UiMarket[]) =>
+/** The line closest to a coin flip — the "main" spread or total. Lines still
+ *  open come first. */
+export const mainLine = (markets: UiMarket[]): UiMarket | undefined =>
   [...markets].sort(
     (a, b) =>
+      Number(b.status === 'open') - Number(a.status === 'open') ||
       Math.abs((a.outcomes[0]?.price ?? 0) - 0.5) -
       Math.abs((b.outcomes[0]?.price ?? 0) - 0.5),
   )[0]
 
+// A line counts as priced with this share of its match's deepest market, or
+// this much in naira (a big match's winner market dwarfs its good lines).
+const MIN_LIQUIDITY_SHARE = 0.05
+const MIN_LIQUIDITY = 1_000_000
+
+/**
+ * Lines with real money behind them. One nobody trades sits near 50% whatever
+ * the match ("Over 8.5 goals: 49%"), so it would pass for the main line.
+ */
+export const pricedLines = (lines: UiMarket[], matchMarkets: UiMarket[]) => {
+  const deepest = Math.max(0, ...matchMarkets.map((m) => m.liquidity || 0))
+  const enough = Math.min(deepest * MIN_LIQUIDITY_SHARE, MIN_LIQUIDITY)
+  return lines.filter((m) => (m.liquidity || 0) >= enough)
+}
+
 const formatLine = (n: number) => (n > 0 ? `+${n}` : `${n}`)
 
-const isYesNo = (m: UiMarket) =>
+export const isYesNo = (m: UiMarket) =>
   m.outcomes.length === 2 &&
   m.outcomes.some((o) => YES_LABELS.includes(o.label.trim().toLowerCase()))
 
@@ -85,7 +102,12 @@ export const matchWinnerMarket = (markets: UiMarket[], title: string) =>
         m.title.trim().toLowerCase() === title.trim().toLowerCase()),
   )
 
-const moneyline = (
+/** One result of a match as its own Yes/No market (Polymarket): "Will A win
+ *  on …?", "Will A vs. B end in a draw?". */
+export const isResultMarket = (m: { title: string }) =>
+  /^will .+ win\b/i.test(m.title) || /\bend in a draw\b/i.test(m.title)
+
+export const moneyline = (
   markets: UiMarket[],
   title: string,
 ): MatchPick[] | undefined => {
@@ -97,45 +119,96 @@ const moneyline = (
       label: outcome.label,
     }))
   // Polymarket: "Will A win?", "draw?", "Will B win?" as Yes/No markets.
-  const binaries = markets.filter(
-    (m) => /^will .+ win\b/i.test(m.title) || /\bend in a draw\b/i.test(m.title),
-  )
+  const binaries = markets.filter(isResultMarket)
   return groupedChoices(binaries) ?? undefined
 }
 
+export const isSpread = (m: UiMarket) =>
+  /^spread\b/i.test(m.title) && m.outcomes.length === 2
+
+/** "Spread: Newcastle United Jets (-1.5)" → -1.5, which the first outcome takes. */
+export const spreadValue = (m: UiMarket) =>
+  Number(m.title.match(/\(([-+]?\d+(?:\.\d+)?)\)/)?.[1])
+
+/** A spread's two sides with their lines, home team first when it's known
+ *  (the feed lists whichever team gives the goals first). */
+export const spreadPicks = (line: UiMarket): MatchPick[] => {
+  const n = spreadValue(line)
+  // Outcomes can use a shorter name than the team record ("Cowboys", not
+  // "Dallas Cowboys"); then the title's first team leads.
+  const labels = line.outcomes.map((o) => o.label.toLowerCase())
+  const home = [
+    line.teams?.find((t) => t.side === 'home')?.name,
+    teamsFromTitle(line.eventTitle ?? '')[0],
+  ].find((name) => !!name && labels.includes(name.toLowerCase()))
+  const isHome = (p: MatchPick) =>
+    p.outcome.label.toLowerCase() === home?.toLowerCase()
+  return line.outcomes
+    .map((outcome, i) => ({
+      market: line,
+      outcome,
+      label: Number.isFinite(n)
+        ? `${outcome.label} ${formatLine(i === 0 ? n : -n)}`
+        : outcome.label,
+    }))
+    .sort((a, b) => Number(isHome(b)) - Number(isHome(a)))
+}
+
+/** Shortens team names on a match's buttons to codes. Uses the feed's team
+ *  records when the outcomes go by those names, else the title's. */
+export const matchShortener = (
+  title: string,
+  teamInfo: EventTeam[],
+  labels: string[],
+) => {
+  const known =
+    teamInfo.length >= 2 &&
+    labels.some((l) => teamInfo.some((t) => l.startsWith(t.name)))
+  return known
+    ? shortOutcomeLabel(
+        teamInfo.map((t) => t.name),
+        teamInfo.map((t) => t.shortName),
+      )
+    : shortOutcomeLabel(teamsFromTitle(title))
+}
+
 const spread = (markets: UiMarket[]): MatchPick[] | undefined => {
-  const line = mainLine(
-    markets.filter((m) => /^spread\b/i.test(m.title) && m.outcomes.length === 2),
+  const line = mainLine(pricedLines(markets.filter(isSpread), markets))
+  return line && spreadPicks(line)
+}
+
+export const isTotal = (m: UiMarket) =>
+  /over\s*\/\s*under|\bO\/U\b|\btotal\b/i.test(m.title) &&
+  m.outcomes.some((o) => /^over\b/i.test(o.label))
+
+/** "Over/Under 2.5 Goals", "A vs. B: O/U 2.5" → 2.5. */
+export const totalValue = (m: UiMarket) =>
+  Number(
+    m.title.match(/(?:over\s*\/\s*under|\bO\/U)\s*(\d+(?:\.\d+)?)/i)?.[1] ??
+      m.outcomes[0]?.label.match(/\d+(?:\.\d+)?/)?.[0],
   )
-  if (!line) return undefined
-  // "Spread: Newcastle United Jets (-1.5)": the first outcome takes the line.
-  const n = Number(line.title.match(/\(([-+]?\d+(?:\.\d+)?)\)/)?.[1])
-  return line.outcomes.map((outcome, i) => ({
-    market: line,
-    outcome,
-    label: Number.isFinite(n)
-      ? `${outcome.label} ${formatLine(i === 0 ? n : -n)}`
-      : outcome.label,
-  }))
+
+/** "O 2.5" / "U 2.5". Some feeds leave the number off the outcome ("Over"). */
+export const totalPicks = (line: UiMarket): MatchPick[] => {
+  const n = totalValue(line)
+  return line.outcomes.map((outcome) => {
+    const label = outcome.label
+      .replace(/^over\b/i, 'O')
+      .replace(/^under\b/i, 'U')
+    return {
+      market: line,
+      outcome,
+      label: /\d/.test(label) || !Number.isFinite(n) ? label : `${label} ${n}`,
+    }
+  })
 }
 
 const total = (markets: UiMarket[]): MatchPick[] | undefined => {
-  const line = mainLine(
-    markets.filter(
-      (m) =>
-        /over\s*\/\s*under|\bO\/U\b|\btotal\b/i.test(m.title) &&
-        m.outcomes.some((o) => /^over\b/i.test(o.label)),
-    ),
-  )
-  if (!line) return undefined
-  return line.outcomes.map((outcome) => ({
-    market: line,
-    outcome,
-    label: outcome.label.replace(/^over\b/i, 'O').replace(/^under\b/i, 'U'),
-  }))
+  const line = mainLine(pricedLines(markets.filter(isTotal), markets))
+  return line && totalPicks(line)
 }
 
-const btts = (markets: UiMarket[]): MatchPick[] | undefined => {
+export const btts = (markets: UiMarket[]): MatchPick[] | undefined => {
   const m = markets.find((x) => /both teams to score/i.test(x.title))
   if (!m) return undefined
   // Yes first, then No.
@@ -192,9 +265,10 @@ export const buildSportsMatches = (markets: UiMarket[]): SportsMatch[] => {
     const teams =
       teamInfo.length >= 2 ? teamInfo.map((t) => t.name) : teamsFromTitle(title)
     // Team names on the buttons become codes ("GAL", "GAL -1.5").
-    const shorten = shortOutcomeLabel(
-      teams,
-      teamInfo.length >= 2 ? teamInfo.map((t) => t.shortName) : [],
+    const shorten = matchShortener(
+      title,
+      teamInfo,
+      [...Object.values(cells), fallback].flatMap((p) => p?.map((x) => x.label) ?? []),
     )
     for (const picks of [...Object.values(cells), fallback]) {
       picks?.forEach((pick) => {
@@ -208,36 +282,16 @@ export const buildSportsMatches = (markets: UiMarket[]): SportsMatch[] => {
       title,
       teams,
       teamInfo,
-      // API-Sports puts the league in the subtitle; Polymarket imports put the
-      // outcome's short name there instead, so no league for those.
-      league: main.seriesKey?.startsWith('apisports:')
-        ? (main.subtitle ?? '').trim()
-        : '',
+      league: leagueName(main),
       kickoff: kickoffOf(ms),
       live: ms.some((m) => m.live),
       volume: ms.reduce((sum, m) => sum + (m.volume || 0), 0),
-      marketCount: ms.length,
       cells,
       fallback,
       lead: ms.find((m) => cells.moneyline?.[0]?.market.id === m.id) ?? lead ?? main,
     }
   })
 }
-
-/** Market types a match has (moneyline, spread…). */
-export const filledColumns = (m: SportsMatch) =>
-  (Object.values(m.cells) as (MatchPick[] | undefined)[]).filter(
-    (p) => p?.length,
-  ).length
-
-/**
- * Board (one row, a column per market type) only pays off when most matches
- * have several market types — big leagues with moneyline + spread + total.
- * Otherwise the columns are mostly "—", so the list shows as cards.
- */
-export const preferMatchBoard = (matches: SportsMatch[]) =>
-  matches.length > 0 &&
-  matches.filter((m) => filledColumns(m) >= 2).length >= matches.length / 2
 
 /** Columns to show: the market types the most matches have (a column only
  *  one prop-heavy match fills shouldn't push out a common one). */
@@ -254,13 +308,29 @@ export const matchColumns = (matches: SportsMatch[], max = 3): MatchColumn[] => 
 
 const dayKey = (ms: number) => new Date(ms).toDateString()
 
-/** Matches grouped under a date heading, live games first, then by kickoff;
+/** Top leagues first, in their listed order; the rest after. */
+const leagueRank = (m: SportsMatch) => {
+  const i = TOP_LEAGUES.findIndex((l) => l.name === m.league)
+  return i < 0 ? TOP_LEAGUES.length : i
+}
+
+/** This week's Champions League games, which lead the Football list. */
+export const championsLeagueWeek = (matches: SportsMatch[]) =>
+  matches
+    .filter((m) => isChampionsLeagueWeek(m.lead))
+    .sort((a, b) => Number(b.live) - Number(a.live) || a.kickoff - b.kickoff)
+
+/** Matches grouped under a date heading, live games first. Within a day the
+ *  top leagues lead, then by kickoff;
  *  anything without a kickoff time goes last under "Date to be confirmed". */
 export const groupMatchesByDay = (matches: SportsMatch[]) => {
   const rank = (m: SportsMatch) => (m.live ? 0 : hasKickoff(m) ? 1 : 2)
   const sorted = [...matches].sort(
     (a, b) =>
       rank(a) - rank(b) ||
+      (a.live || !hasKickoff(a) || !hasKickoff(b) || dayKey(a.kickoff) === dayKey(b.kickoff)
+        ? leagueRank(a) - leagueRank(b)
+        : 0) ||
       (hasKickoff(a) && hasKickoff(b) ? a.kickoff - b.kickoff : 0),
   )
   const days = new Map<string, { label: string; matches: SportsMatch[] }>()

@@ -3,6 +3,7 @@ import { isAxiosError } from 'axios'
 import { useQueryClient } from '@tanstack/react-query'
 import { useDebounce } from 'use-debounce'
 import ModalComponent from '../globals/ModalComponent'
+import HouseCashOutButton from '../house/HouseCashOutButton'
 import { Button } from '../globals/Button'
 import { useCashOut, useCashOutQuote } from '../../data_layer/bets'
 import { BET_POSITIONS_KEY } from '../../data_layer/queryKeys'
@@ -61,7 +62,7 @@ interface CashOutButtonProps {
  * be cashed out (pool or bonus positions, closed or unpriced markets). One
  * implementation for the portfolio and the market's sell panel.
  */
-const CashOutButton = ({
+const LegacyCashOutButton = ({
   position,
   title,
   outcomeLabel,
@@ -347,5 +348,17 @@ const CashOutButton = ({
     </>
   )
 }
+
+/** House bets (v3.5) cash out through their own quote; the rest as before. */
+const CashOutButton = (props: CashOutButtonProps) =>
+  props.position.mode === 'HOUSE' ? (
+    <HouseCashOutButton
+      position={props.position}
+      title={props.outcomeLabel ? `${props.title} · ${props.outcomeLabel}` : props.title}
+      className={props.className}
+    />
+  ) : (
+    <LegacyCashOutButton {...props} />
+  )
 
 export default CashOutButton

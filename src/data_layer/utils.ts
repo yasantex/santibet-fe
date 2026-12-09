@@ -41,6 +41,8 @@ interface InfiniteQueryProps<TData> {
   getNextPageParam: (lastPage: TData) => string | undefined
   /** Turns a page param into query params; default `{ cursor: pageParam }`. */
   pageParamToParams?: (pageParam: string | undefined) => QueryParams
+  /** Refetch the loaded pages on this timer (ms). Off by default. */
+  refetchInterval?: number | false
 }
 
 interface QueryProps<TData> {
@@ -400,6 +402,7 @@ export const useSantiBetInfiniteQuery = <TData = unknown>({
   responseType = 'json',
   getNextPageParam,
   pageParamToParams = (pageParam) => ({ cursor: pageParam }),
+  refetchInterval = false,
 }: InfiniteQueryProps<TData>) => {
   const [cookies] = useCookies(['token'])
 
@@ -433,6 +436,7 @@ export const useSantiBetInfiniteQuery = <TData = unknown>({
     queryFn: fetchData,
     initialPageParam: undefined,
     getNextPageParam,
+    refetchInterval,
     enabled: !!cookies?.token && enabled,
   })
 }

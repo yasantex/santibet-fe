@@ -1,8 +1,11 @@
 import { useMemo, useRef, useState } from 'react'
+import { accountRefusalText } from '../../utils/accountRefusal'
 import { useLocation, useNavigate } from 'react-router'
 import { useCookies } from 'react-cookie'
 import { isAxiosError } from 'axios'
 import { useDebounce } from 'use-debounce'
+import { useQueryClient } from '@tanstack/react-query'
+import { HOUSE_MARKET_KEY } from '../../data_layer/house'
 import { Button } from '../globals/Button'
 import { useSantiBetQuery } from '../../data_layer/utils'
 import { useBetQuote, usePlaceBet } from '../../data_layer/bets'
@@ -111,6 +114,9 @@ const OrderForm = ({
   const [betError, setBetError] = useState<string | null>(null)
   const [betErrorCode, setBetErrorCode] = useState<string | null>(null)
   const [minStake, setMinStake] = useState<number | null>(null)
+  // 422 MODE_RETIRED: this market stopped taking new bets after the cutover.
+  const [retired, setRetired] = useState(false)
+  const queryClient = useQueryClient()
 
   const clearBetError = () => {
     if (betError) setBetError(null)
@@ -448,6 +454,7 @@ const OrderForm = ({
           | {
               message?: string
               code?: string
+              reason?: string
               price?: string
               details?: {
                 minimumStakeNgn?: number
@@ -455,6 +462,13 @@ const OrderForm = ({
               }
             }
           | undefined
+        if (data?.code === 'MARKET_SUSPENDED' && data.reason === 'BOOKS_OPENING') {
+          // An AI market moving from a pool to House / Exchange books: reload
+          // its books so the page switches to the new slips (PR #421).
+          void queryClient.invalidateQueries({ queryKey: HOUSE_MARKET_KEY })
+          setBetError('This market is opening. Try again in a moment.')
+          return
+        }
         if (data?.code === 'PRICE_MOVED') {
           // Re-quote so the form shows the new price and asks to accept it.
           void refetchQuote()
@@ -465,7 +479,10 @@ const OrderForm = ({
           )
           return
         }
-        const message = bonusReasonText(data?.code, data?.message) ?? fallback
+        const message =
+          accountRefusalText(data) ??
+          bonusReasonText(data?.code, data?.message) ??
+          fallback
         // Surface the minimum-bet rejection inline with a one-tap fill, reading
         // the structured minimum from the API error `details`. Two shapes:
         // STAKE_BELOW_MINIMUM → minimumStakeMinor (kobo); the venue floor
@@ -476,6 +493,10 @@ const OrderForm = ({
             ? toMajorUnits(data.details.minimumStakeMinor)
             : undefined)
         if (typeof min === 'number' && Number.isFinite(min)) setMinStake(min)
+        if (data?.code === 'MODE_RETIRED') {
+          setRetired(true)
+          return
+        }
         setBetErrorCode(data?.code ?? null)
         setBetError(message)
       } else {
@@ -655,7 +676,7 @@ const OrderForm = ({
         {betError && (
           <div className='flex flex-col gap-2 rounded-lg bg-error-bg px-3 py-2.5'>
             <p className='text-xs font-medium text-error'>{betError}</p>
-            {betErrorCode === BONUS_KYC_CODE && (
+            {(betErrorCode === BONUS_KYC_CODE || betErrorCode === 'KYC_REQUIRED') && (
               <button
                 type='button'
                 onClick={() => navigate(KYC_PATH)}
@@ -795,6 +816,11 @@ const OrderForm = ({
         )}
       </div>
 
+      {retired ? (
+        <p className='rounded-lg bg-hover px-3 py-2.5 text-center text-sm font-medium text-black'>
+          This market no longer takes new bets.
+        </p>
+      ) : (
       <Button
         type='button'
         text={
@@ -824,7 +850,8 @@ const OrderForm = ({
         }
         onClick={goToFunds ? () => navigate('/account-wallet') : handleSubmit}
       />
-      {isSignedIn && suspended && (
+      )}
+      {!retired && isSignedIn && suspended && (
         <SuspendedHint className='-mt-2 text-center' />
       )}
     </>

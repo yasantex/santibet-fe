@@ -16,6 +16,7 @@ import {
   Sun01Icon,
   Wallet01FreeIcons,
   Wallet03FreeIcons,
+  Shield01Icon,
 } from '@hugeicons/core-free-icons'
 import type { NavigateFunction } from 'react-router'
 
@@ -332,6 +333,15 @@ export const accountMenuItems: ProfileAction[] = [
     path: '/refer-earn',
     action: (navigate, close) => {
       navigate('/refer-earn')
+      close()
+    },
+  },  {
+    id: 'responsible-gambling',
+    label: 'Safer Gambling',
+    icon: Shield01Icon,
+    path: '/responsible-gambling',
+    action: (navigate, close) => {
+      navigate('/responsible-gambling')
       close()
     },
   },

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { accountRefusalText, depositRoomMinor } from '../../utils/accountRefusal'
 import { QRCodeSVG } from 'qrcode.react'
 import ModalComponent, { type ModalProps } from '../globals/ModalComponent'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -151,6 +152,8 @@ const Deposit = ({ open, handleClose }: ModalProps) => {
   // Bank transfer state
   const [amount, setAmount] = useState('')
   const [amountError, setAmountError] = useState('')
+  // 422 DEPOSIT_LIMIT: naira still allowed under the player's deposit limit.
+  const [depositRoom, setDepositRoom] = useState<number | null>(null)
   const [startResponse, setStartResponse] =
     useState<StartDepositResponse | null>(null)
   // Kudipal hosted-checkout URL for the current deposit; kept so the pending
@@ -193,6 +196,7 @@ const Deposit = ({ open, handleClose }: ModalProps) => {
     setMethod(null)
     setAmount('')
     setAmountError('')
+    setDepositRoom(null)
     setStartResponse(null)
     setCheckoutUrl(null)
     setSettled(null)
@@ -226,7 +230,9 @@ const Deposit = ({ open, handleClose }: ModalProps) => {
         onError: (error) => {
           if (isAxiosError(error)) {
             const errorData = error.response?.data
-            showWarningToast(errorData?.message)
+            // Shown under the amount, with the amount still allowed.
+            if (errorData?.code === 'DEPOSIT_LIMIT') return
+            showWarningToast(accountRefusalText(errorData, 'deposit') ?? errorData?.message)
           } else {
             showWarningToast(error.message)
           }
@@ -426,6 +432,13 @@ const Deposit = ({ open, handleClose }: ModalProps) => {
       }
     } catch (error) {
       checkoutTab?.close()
+      if (isAxiosError(error) && error.response?.data?.code === 'DEPOSIT_LIMIT') {
+        const data = error.response.data
+        const room = depositRoomMinor(data)
+        setDepositRoom(room != null ? toMajorUnits(room) : null)
+        setAmountError(accountRefusalText(data, 'deposit') ?? 'This is over your deposit limit.')
+        return
+      }
       console.error(error)
     }
   }
@@ -611,10 +624,24 @@ const Deposit = ({ open, handleClose }: ModalProps) => {
               const val = e.target.value.replace(/[^\d.]/g, '')
               setAmount(val)
               if (amountError) setAmountError('')
+              if (depositRoom != null) setDepositRoom(null)
             }}
             onBlur={() => {}}
             errors={amountError}
           />
+          {depositRoom != null && (
+            <button
+              type='button'
+              onClick={() => {
+                setAmount(String(depositRoom))
+                setAmountError('')
+                setDepositRoom(null)
+              }}
+              className='-mt-2 self-start rounded-full bg-brand-green/15 px-3 py-1 text-xs font-semibold text-black hover:bg-brand-green/25'
+            >
+              Deposit {formatCurrency(depositRoom)} instead
+            </button>
+          )}
           <DepositBonusOffer
             offer={bonusOffer}
             checked={optedIn}

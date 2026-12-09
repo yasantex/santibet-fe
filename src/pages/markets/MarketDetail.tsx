@@ -14,8 +14,8 @@ import { Bookmark02Icon, Flag01Icon } from '@hugeicons/core-free-icons'
 import { useFavorites } from '../../hooks/useFavorites'
 import { isSportsMarket } from '../../hooks/useComboSlip'
 import TradePanel from '../../components/markets/TradePanel'
-import EventMarketsList from '../../components/markets/EventMarketsList'
-import MarketInfoTabs from '../../components/markets/MarketInfoTabs'
+import GameLines from '../../components/markets/GameLines'
+import MarketInfoAccordion from '../../components/markets/MarketInfoAccordion'
 import MultiChoiceEventView from '../../components/markets/MultiChoiceEventView'
 import ComboMarketPanel from '../../components/combo/ComboMarketPanel'
 import { LiveBadge, ScoreBoard } from '../../components/markets/LiveBits'
@@ -23,6 +23,7 @@ import MatchCentre from '../../components/match-centre/MatchCentre'
 import ChartTooltip from '../../components/markets/ChartTooltip'
 import ChartRangeTabs from '../../components/markets/ChartRangeTabs'
 import { chartDomain, formatChartTick } from '../../utils/chartFormat'
+import useFullEvent from '../../hooks/useFullEvent'
 import { useCountdown } from '../../hooks/useCountdown'
 import {
   categoryIcon,
@@ -40,7 +41,6 @@ import {
   useMarket,
   useMarketChart,
   useLobbyStream,
-  useEvent,
 } from '../../data_layer/markets'
 import {
   formatCloseTimer,
@@ -48,8 +48,15 @@ import {
 } from '../../utils/functions'
 import ShareMarketButton from '../../components/markets/ShareMarketButton'
 import { useSupport } from '../../support/supportContext'
-import type { ChartMode, ChartPoint, UiOutcome } from '../../types/market.types'
+import type { ChartMode, ChartPoint, UiMarket, UiOutcome } from '../../types/market.types'
 import { useCategoryCrumbs } from '../../hooks/useCategoryCrumbs'
+import useMarketBooks from '../../hooks/useMarketBooks'
+import HouseOutcomesCard from '../../components/house/HouseOutcomesCard'
+import SportsExchangeTable from '../../components/house/SportsExchangeTable'
+import type { BackLay } from '../../types/house.types'
+import BookModeCards, { type BookMode } from '../../components/exchange/BookModeCards'
+import ExchangeTable from '../../components/exchange/ExchangeTable'
+import HowItWorksCard from '../../components/exchange/HowItWorksCard'
 import PageNav from '../../components/globals/PageNav'
 import { useOddsFormat } from '../../hooks/useOddsFormat'
 import OddsFormatMenu from '../../components/markets/OddsFormatMenu'
@@ -75,13 +82,24 @@ const MarketDetail = () => {
   const [userPickedMode, setUserPickedMode] = useState(false)
   // Sports markets take a single bet or a combo leg; null = not picked yet.
   const [sportsMode, setSportsMode] = useState<'single' | 'combo' | null>(null)
+  // Prediction (the usual slip) or the Exchange, where the market has one.
+  const [bookMode, setBookMode] = useState<BookMode | null>(null)
+  const [exchangeSide, setExchangeSide] = useState<BackLay>('BACK')
   const { priceLabel, chanceLabel, format: oddsFormat } = useOddsFormat()
 
   const eventId = searchParams.get('event') ?? undefined
+  // Another of the event's markets, picked from its lines: shown in place.
+  const [pickedMarketId, setPickedMarketId] = useState<string | null>(null)
+  const activeId = pickedMarketId ?? id
+  const slipRef = useRef<HTMLDivElement>(null)
   // Markets the stream can't push live prices for; poll those instead.
   const [pollingOnly, setPollingOnly] = useState<string[]>([])
-  const { data: market, isLoading, isError } = useMarket(
-    id,
+  const {
+    data: loadedMarket,
+    isLoading: marketLoading,
+    isError: marketFailed,
+  } = useMarket(
+    activeId,
     eventId,
     pollingOnly.length > 0 ? MARKET_POLL_MS : false,
   )
@@ -89,9 +107,16 @@ const MarketDetail = () => {
   // The event carries the real category (the single-market endpoint has none,
   // so the market falls back to "General"), the teams with their crests, and,
   // when live, the score/period/clock.
-  const { data: event, isLoading: eventLoading } = useEvent(eventId, {
-    refetchMs: EVENT_POLL_MS,
-  })
+  const {
+    event,
+    markets: eventMarkets,
+    isLoading: eventLoading,
+  } = useFullEvent(eventId, { refetchMs: EVENT_POLL_MS })
+  // The event's copy shows while a newly picked market loads.
+  const market =
+    loadedMarket ?? eventMarkets.find((m) => m.id === activeId)
+  const isLoading = marketLoading && !market
+  const isError = marketFailed && !market
   const teams = event?.teams ?? market?.teams ?? null
   // The single-market endpoint omits teams; borrow the event's so the panels
   // can show crests beside team-named outcomes.
@@ -100,15 +125,33 @@ const MarketDetail = () => {
     [market, teams],
   )
   const category = event?.category ?? market?.category ?? ''
-  const inMultiEvent =
-    !!event && Math.max(event.marketCount ?? 0, event.markets.length) > 1
+  const inMultiEvent = !!event && eventMarkets.length > 1
+  // The open market's prices are streamed; the others refresh with the event.
+  const lineMarkets = useMemo(
+    () =>
+      eventMarkets.map((m) =>
+        loadedMarket && m.id === loadedMarket.id
+          ? {
+              ...m,
+              status: loadedMarket.status,
+              outcomes: loadedMarket.outcomes,
+              yes: loadedMarket.yes,
+              no: loadedMarket.no,
+              resolvedOutcomeId: loadedMarket.resolvedOutcomeId,
+            }
+          : m,
+      ),
+    [eventMarkets, loadedMarket],
+  )
   const baseCrumbs = useCategoryCrumbs(
     event?.categorySlug ?? market?.categorySlug,
     category,
   )
   // Sports › UEFA Champions League › …: the league links back to its filtered
   // list, so Back on a page opened directly (no history) lands there too.
-  const leagueCrumb = market ? sportsLeagueCrumb(market) : null
+  const leagueCrumb = market
+    ? sportsLeagueCrumb({ ...market, league: event?.markets[0]?.league })
+    : null
   const categoryCrumbs = leagueCrumb ? [...baseCrumbs, leagueCrumb] : baseCrumbs
 
   const selectedOutcome: UiOutcome | undefined = useMemo(() => {
@@ -214,8 +257,28 @@ const MarketDetail = () => {
     setChartMode(mode)
   }
 
+  // Picked from the event's lines: swap the page's market without leaving it.
+  const pickLine = (m: UiMarket, o: UiOutcome, moved?: boolean) => {
+    setPickedMarketId(m.id)
+    setSelectedId(o.id)
+    // Phones have the slip below the lines: bring it into view.
+    if (!moved && !window.matchMedia('(min-width: 1024px)').matches) {
+      // Once the new market has rendered, and in one step: a smooth scroll
+      // overshoots when the page above changes height on the way.
+      window.setTimeout(
+        () => slipRef.current?.scrollIntoView({ block: 'start' }),
+        50,
+      )
+    }
+  }
+
   // A single bet unless the player chooses to add this pick to a combo.
   const activeSportsMode = sportsMode ?? 'single'
+  // House / Prediction / Exchange, from the market's books (first = default).
+  const { house, sportsExchange, legacyExchange, modes, ai } = useMarketBooks(market?.id)
+  const activeBook: BookMode =
+    bookMode && modes.includes(bookMode) ? bookMode : modes[0]
+  const showBookCards = modes.length > 1 || modes[0] !== 'prediction'
 
   const winner = market?.resolvedOutcomeId
     ? market.outcomes.find((o) => o.id === market.resolvedOutcomeId)
@@ -253,7 +316,7 @@ const MarketDetail = () => {
       <main className='mx-auto flex w-full max-w-6xl flex-col gap-4 px-3 pt-4 pb-20 md:px-8'>
         {seo}
         <div className='h-6 w-40 animate-pulse rounded bg-card' />
-        <div className='grid grid-cols-1 gap-4 lg:grid-cols-[1fr_340px]'>
+        <div className='grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]'>
           <div className='h-96 animate-pulse rounded-2xl bg-card' />
           <div className='h-96 animate-pulse rounded-2xl bg-card' />
         </div>
@@ -298,8 +361,9 @@ const MarketDetail = () => {
         />
         <MultiChoiceEventView
           event={event}
+          allMarkets={eventMarkets}
           initialMarketId={
-            event.markets.some((m) => m.id === market.id) ? market.id : undefined
+            eventMarkets.some((m) => m.id === market.id) ? market.id : undefined
           }
           initialOutcomeId={selectedId}
         />
@@ -313,15 +377,8 @@ const MarketDetail = () => {
       <PageNav
         crumbs={[
           ...categoryCrumbs,
-          // A market of a multi-market event sits under that event's page.
-          ...(inMultiEvent && event
-            ? [{ label: event.title, href: `/events/${event.id}` }]
-            : []),
-          // Under its event, the short choice name ("1 (25 bps)") is enough.
-          {
-            label:
-              (inMultiEvent && market.subtitle?.trim()) || market.title,
-          },
+          // The event's markets are all on this page, so the trail ends at it.
+          { label: inMultiEvent && event ? event.title : market.title },
         ]}
         actions={
           <>
@@ -362,9 +419,9 @@ const MarketDetail = () => {
         }
       />
 
-      <div className='grid grid-cols-1 gap-4 lg:grid-cols-[1fr_340px]'>
+      <div className='grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]'>
         {/* Main column */}
-        <div className='flex flex-col gap-4'>
+        <div className='flex min-w-0 flex-col gap-4'>
           {/* Header */}
           <div className='flex flex-col gap-3 rounded-2xl border border-border bg-card p-5'>
             <div className='flex items-start gap-3'>
@@ -373,15 +430,19 @@ const MarketDetail = () => {
               </div>
               <div className='flex flex-col gap-1'>
                 <h1 className='text-lg font-bold text-black md:text-2xl'>
-                  {market.title}
+                  {inMultiEvent && event ? event.title : market.title}
                 </h1>
-                {market.subtitle && (
+                {inMultiEvent && event ? (
+                  market.title !== event.title && (
+                    <p className='text-sm text-neutral-10'>{market.title}</p>
+                  )
+                ) : market.subtitle ? (
                   <p className='text-sm text-neutral-10'>{market.subtitle}</p>
-                )}
+                ) : null}
               </div>
             </div>
             {event?.matchCentre ? (
-              <MatchCentre eventId={event.id} compact showMyBets goalAlerts />
+              <MatchCentre eventId={event.id} compact showMyBets goalAlerts place='market' />
             ) : event?.liveState ? (
               <ScoreBoard state={event.liveState} teams={teams} />
             ) : null}
@@ -425,6 +486,53 @@ const MarketDetail = () => {
               )}
             </div>
           </div>
+
+          <BookModeCards modes={modes} value={activeBook} onChange={setBookMode} />
+          {/* With the event's lines below, they are the House tiles. */}
+          {activeBook === 'house' && house && !inMultiEvent && (
+            <HouseOutcomesCard
+              title={market.title}
+              market={market}
+              book={house}
+              selectedOutcomeId={selectedOutcome?.id}
+              onSelect={setSelectedId}
+            />
+          )}
+          {activeBook === 'exchange' && sportsExchange && (
+            <SportsExchangeTable
+              title={market.title}
+              market={market}
+              book={sportsExchange}
+              ai={ai}
+              selected={
+                selectedOutcome
+                  ? { outcomeId: selectedOutcome.id, side: exchangeSide }
+                  : undefined
+              }
+              onPick={(id, side) => {
+                setSelectedId(id)
+                setExchangeSide(side)
+              }}
+            />
+          )}
+          {activeBook === 'exchange' && legacyExchange && (
+            <ExchangeTable
+              title={market.title}
+              rows={[...market.outcomes]
+                // Most likely first, the same order as the chances above.
+                .sort((a, b) => b.price - a.price)
+                .map((o) => ({
+                  key: o.id,
+                  label: o.label,
+                  team: findTeam(teams, o.label),
+                  marketId: market.id,
+                  outcomeId: o.id,
+                  exchange: legacyExchange,
+                }))}
+              selectedKey={selectedOutcome?.id}
+              onPick={(row) => setSelectedId(row.outcomeId)}
+            />
+          )}
 
           {/* Chart */}
           <div className='flex flex-col gap-3 rounded-2xl border border-border bg-card p-5'>
@@ -522,8 +630,17 @@ const MarketDetail = () => {
               )}
             </div>
 
-            {/* Outcome quick buttons */}
-            <div className='flex items-stretch gap-3'>
+            {/* Outcome quick buttons: one row for up to three, wrapping
+                rows beyond that so long labels stay readable. An event's
+                lines (below) have these buttons already. */}
+            {!inMultiEvent && (
+            <div
+              className={
+                market.outcomes.length > 3
+                  ? 'grid grid-cols-2 gap-3 md:grid-cols-3'
+                  : 'flex items-stretch gap-3'
+              }
+            >
               {market.outcomes.map((o, i) => {
                 const tone = outcomeTone(market, o.id, i)
                 // Once resolved, the winner is the highlighted outcome.
@@ -553,22 +670,33 @@ const MarketDetail = () => {
                 )
               })}
             </div>
+            )}
           </div>
 
-          {/* Rules / Recent trades */}
-          <MarketInfoTabs rules={market.rules} trades={trades} />
+          {inMultiEvent && event && (
+            <GameLines
+              event={event}
+              markets={lineMarkets}
+              selectedMarketId={market.id}
+              selectedOutcomeId={selectedOutcome?.id}
+              onPick={pickLine}
+            />
+          )}
+
+          {/* Rules / Recent trades: here beside the slip on desktop; on
+              phones it moves below the slip (see the end of the grid). */}
+          <div className='hidden lg:block'>
+            <MarketInfoAccordion key={market.id} rules={market.rules} trades={trades} />
+          </div>
         </div>
 
         {/* Trade panel — sports offer a single bet or a combo leg; everything
             else gets the single-bet panel. */}
-        {/* Sticky only when it fits: with the event's other markets below,
-            the column can be taller than the screen. */}
         <div
-          className={`flex flex-col gap-3 lg:self-start ${
-            inMultiEvent ? '' : 'lg:sticky lg:top-24'
-          }`}
+          ref={slipRef}
+          className='flex scroll-mt-28 flex-col gap-3 lg:sticky lg:top-24 lg:self-start'
         >
-          {isSportsMarket(market) && (
+          {isSportsMarket(market) && activeBook !== 'exchange' && (
             <div className='flex items-center gap-1 rounded-full bg-hover p-1'>
               {(['single', 'combo'] as const).map((mode) => (
                 <button
@@ -586,18 +714,34 @@ const MarketDetail = () => {
               ))}
             </div>
           )}
-          {isSportsMarket(market) && activeSportsMode === 'combo' ? (
+          {isSportsMarket(market) &&
+          activeBook !== 'exchange' &&
+          activeSportsMode === 'combo' ? (
             <ComboMarketPanel market={marketWithTeams ?? market} />
           ) : (
             <TradePanel
+              key={market.id}
               market={marketWithTeams ?? market}
               selectedOutcome={selectedOutcome}
               onSelectOutcome={(o) => setSelectedId(o.id)}
+              book={activeBook}
+              exchangeSide={exchangeSide}
+              onExchangeSide={setExchangeSide}
             />
           )}
-          {inMultiEvent && event && (
-            <EventMarketsList event={event} currentMarketId={market.id} />
+          {showBookCards && (
+            <HowItWorksCard
+              key={activeBook}
+              modes={modes}
+              initial={activeBook}
+              backLay={!!sportsExchange}
+            />
           )}
+        </div>
+
+        {/* Phones: Rules / Recent trades after the bet slip. */}
+        <div className='lg:hidden'>
+          <MarketInfoAccordion key={market.id} rules={market.rules} trades={trades} />
         </div>
       </div>
     </main>
@@ -605,7 +749,7 @@ const MarketDetail = () => {
 }
 
 /**
- * Moving between markets (e.g. from "More in this event") reuses this route,
+ * Moving between markets (e.g. from search) reuses this route,
  * so remount per market + picked outcome: otherwise the previous market's
  * selection, chart range and live tail would carry over.
  */

@@ -106,7 +106,7 @@ const ComboCard = ({ combo }: { combo: ComboTicket }) => {
         </div>
         <div className='flex flex-col rounded-md bg-surface-hover px-3 py-2'>
           <span className='text-xs text-black/60'>
-            {settled ? 'Paid' : 'Pays if all win'}
+            {settled ? 'Payout' : 'Pays if all win'}
           </span>
           <span
             className={`font-bold ${settled && paid <= 0 ? 'text-neutral-10' : 'text-success'}`}

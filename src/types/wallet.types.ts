@@ -11,8 +11,13 @@ export interface WalletBalance {
    *  has to be bet first. A withdrawal's fee is taken from this on top of the
    *  amount requested. */
   withdrawable?: string
-  /** Kobo: the most this user can ask to withdraw right now, after the fee,
-   *  any statutory charges and the per-withdrawal maximum. `"0"` when they
+  /** Kobo: the part of `withdrawable` won on House bets. Withdrawn free. */
+  withdrawableHouse?: string
+  /** Kobo: the part of `withdrawable` won on matched Exchange bets. The
+   *  withdrawal fee applies only to this part (House is used first). */
+  withdrawableExchange?: string
+  /** Kobo: the most this user can ask to withdraw right now, after the fee
+   *  and the per-withdrawal maximum. `"0"` when they
    *  can't reach the minimum. Use it for "Max", not `withdrawable`. */
   maxWithdrawal?: string
   /** Bonus credit (kobo). Never part of `total` and never withdrawable. */
@@ -49,11 +54,11 @@ export interface WithdrawalDeduction {
 }
 
 /**
- * Statutory charges on a withdrawal (NRC, State Regulator, SantiBet
- * commission). The backend only sends these while its
- * `withdrawal-statutory-deductions` flag is on, or on rows that were
- * snapshotted while it was; their presence is the only sign a charge applied.
- * Each withdrawal keeps the mode (on top / taken out) it was made under.
+ * Statutory charges (NRC, State Regulator, SantiBet commission) on
+ * withdrawals made while they applied. They were removed from withdrawals
+ * (backend PR #427): new withdrawals never carry them, but history and detail
+ * responses still do for older rows. Their presence is the only sign a charge
+ * applied; never decide from a date or a setting.
  */
 export interface WithdrawalBreakdown {
   deductions?: WithdrawalDeduction[]
@@ -70,15 +75,24 @@ export interface WithdrawalBreakdown {
   totalDebit?: string
 }
 
-/** `POST /wallet/withdrawal-quote`: read-only preview of a withdrawal's cost. */
-export interface WithdrawalChargesQuote extends WithdrawalBreakdown {
+/** `POST /wallet/withdrawal-quote`: read-only preview of a withdrawal's cost.
+ *  All kobo. No statutory charges: only the fee, on top of the amount. */
+export interface WithdrawalChargesQuote {
+  /** What the player asked for. */
   amount: string
+  /** The withdrawal fee, on top of the amount. `"0"` when the amount fits
+   *  inside House winnings: the fee applies only to the Exchange part. */
+  fee: string
+  /** How much of `totalDebit` comes from House winnings (used first). */
+  fromHouseWinnings?: string
+  /** How much of `totalDebit` comes from Exchange winnings (fee included). */
+  fromExchangeWinnings?: string
+  /** What reaches the bank or address. Equal to `amount`. */
   netPayable: string
-  /** Kobo: the usual withdrawal fee, from the same settings as the request.
-   *  Optional until every environment returns it. */
-  fee?: string
-  /** Kobo: the most this user can ask for right now. */
-  maxAmount?: string
+  /** What leaves the wallet: `amount + fee`. */
+  totalDebit: string
+  /** The most this user can ask for right now. */
+  maxAmount: string
 }
 
 export interface Transaction extends WithdrawalBreakdown {
@@ -183,6 +197,9 @@ export interface WithdrawalRecord extends WithdrawalBreakdown {
   dispatchedAt: string | null
   completedAt: string | null
   codeRequired: boolean
+  /** Kobo: how much of `totalDebit` came from Exchange winnings. `"0"` on
+   *  withdrawals made before the House/Exchange split. */
+  fromExchangeWinnings?: string
 }
 
 export interface RequestWithdrawalRequest {

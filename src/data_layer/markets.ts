@@ -16,6 +16,7 @@ import {
   marketDisplayTitle,
   withoutMoreMarketsDuplicates,
 } from '../utils/marketDisplay'
+import { TOP_LEAGUES, type TopLeague } from '../utils/footballLeagues'
 import type { SearchResult, SearchSection } from '../utils/constants'
 import type {
   ApiEvent,
@@ -211,6 +212,7 @@ export const normalizeLobbyMarket = (
     rules: m.rules,
     minStakeMinor: toMinStakeMinor(m.minStakeMinor),
     executionModel: m.executionModel ?? null,
+    pricingPolicy: m.pricingPolicy ?? null,
     tradeCount: typeof m.tradeCount === 'number' ? m.tradeCount : null,
     outcomes,
     yes,
@@ -229,6 +231,7 @@ export const normalizeLobbyEvent = (e: LobbyEvent): UiEvent => {
     categorySlug,
     closeTime: e.closeTime,
     slug: e.slug,
+    parentEventId: e.parentEventId ?? null,
     imageUrl: e.imageUrl,
     // A finished event isn't live, even if the feed still says so: it needs
     // at least one market still in play (when its markets are included).
@@ -250,6 +253,8 @@ export const normalizeLobbyEvent = (e: LobbyEvent): UiEvent => {
       // Markets render on their own (cards, match rows), so they carry the
       // event's teams for logos, and its recent bet count for Trending.
       teams: e.teams ?? null,
+      league: e.league ?? null,
+      parentEventId: e.parentEventId ?? null,
       recentBetCount: e.recentBetCount ?? null,
     })),
   }
@@ -420,6 +425,8 @@ export interface EventQueryParams extends QueryParams {
   status?: string
   source?: string
   category?: string
+  /** League slug, or up to 20 separated by commas ("ucl,la-liga"). */
+  league?: string
   q?: string
   featured?: boolean
   live?: boolean
@@ -459,6 +466,48 @@ export const useEvents = (params: EventQueryParams = {}, enabled = true) =>
     refetchInterval: LIST_REFRESH_MS,
     queryFn: () => fetchEvents(params),
   })
+
+// Several pages of matches, so only the open league refreshes like a list.
+const TOP_LEAGUES_REFRESH_MS = 5 * 60_000
+const TOP_LEAGUES_PARAMS: EventQueryParams = {
+  category: 'sports',
+  league: TOP_LEAGUES.map((l) => l.slug).join(','),
+  limit: 100,
+  sort: 'closing_soon',
+}
+
+/**
+ * Every open match in football's top leagues, soonest first. The Sports feed
+ * only reaches them many pages in, so they're asked for by league; the pages
+ * load one after another. `open` is the league being viewed.
+ */
+export const useTopLeagueEvents = (enabled: boolean, open?: TopLeague) => {
+  const all = useInfiniteQuery({
+    queryKey: ['events', 'top-leagues'],
+    enabled,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) => fetchEvents(TOP_LEAGUES_PARAMS, pageParam),
+    getNextPageParam: (last) => last.cursor ?? undefined,
+    staleTime: TOP_LEAGUES_REFRESH_MS,
+    refetchInterval: TOP_LEAGUES_REFRESH_MS,
+  })
+  const { hasNextPage, isFetching, isError, fetchNextPage } = all
+  useEffect(() => {
+    if (enabled && hasNextPage && !isFetching && !isError) void fetchNextPage()
+  }, [enabled, hasNextPage, isFetching, isError, fetchNextPage])
+
+  const own = useEvents({ ...TOP_LEAGUES_PARAMS, league: open?.slug }, enabled && !!open)
+
+  const events = useMemo(() => {
+    const listed = (all.data?.pages ?? []).flatMap((p) => p.events)
+    if (!open || !own.data) return listed
+    return [
+      ...own.data.events,
+      ...listed.filter((e) => e.markets[0]?.league?.slug !== open.slug),
+    ]
+  }, [all.data, own.data, open])
+  return { events, isLoading: open ? own.isLoading : all.isLoading }
+}
 
 // Categories pinned to the front of the nav, in this order. The API has no
 // sort field, so anything not listed keeps the order the API returns it in.
@@ -781,7 +830,9 @@ export const useEvent = (
     queryKey: ['event', id],
     enabled: !!id,
     retry: optional ? false : undefined,
-    refetchInterval: refetchMs ?? false,
+    // An optional event that isn't there (404) isn't asked for again.
+    refetchInterval: (query) =>
+      optional && query.state.status === 'error' ? false : (refetchMs ?? false),
     queryFn: async () => {
       const feed = await resolveFeed()
       if (feed === 'lobby') {
