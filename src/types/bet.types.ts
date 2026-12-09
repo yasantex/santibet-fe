@@ -117,6 +117,10 @@ export interface BetQuote {
 
 export interface Bet {
   id: string
+  /** v3.5: which book the bet is in; null/absent on legacy bets. */
+  bookId?: string | null
+  /** v3.5: HOUSE, EXCHANGE, or LEGACY (pool, hedged, Kalshi). */
+  mode?: 'HOUSE' | 'EXCHANGE' | 'LEGACY' | null
   marketId: string
   outcomeId: string
   status: BetStatus
@@ -196,6 +200,10 @@ export interface PortfolioSummary {
 
 export interface BetPosition {
   id: string
+  /** v3.5: which book the bet is in; null/absent on legacy bets. */
+  bookId?: string | null
+  /** v3.5: HOUSE, EXCHANGE, or LEGACY (pool, hedged, Kalshi). */
+  mode?: 'HOUSE' | 'EXCHANGE' | 'LEGACY' | null
   marketId: string
   outcomeId: string
   status: PositionStatusApi

@@ -16,6 +16,27 @@ import { useMatchClock } from './useMatchClock'
 
 type Tab = 'tracker' | 'stats' | 'lineups' | 'feed' | 'facts'
 
+// Whether the customer has hidden the tracker (tabs and pitch), remembered on
+// this device for every match, separately per kind of page: event pages show
+// it by default, market pages (where people bet) hide it by default.
+type TrackerPlace = 'event' | 'market'
+const hiddenKey = (place: TrackerPlace) => `santibet.matchTrackerHidden.${place}`
+const readHidden = (place: TrackerPlace, fallback: boolean) => {
+  try {
+    const v = localStorage.getItem(hiddenKey(place))
+    return v == null ? fallback : v === '1'
+  } catch {
+    return fallback
+  }
+}
+const writeHidden = (place: TrackerPlace, hidden: boolean) => {
+  try {
+    localStorage.setItem(hiddenKey(place), hidden ? '1' : '0')
+  } catch {
+    /* storage blocked: the choice lasts until the page reloads */
+  }
+}
+
 const TABS: { id: Tab; label: string }[] = [
   { id: 'tracker', label: 'Tracker' },
   { id: 'stats', label: 'Stats' },
@@ -62,23 +83,35 @@ function useGoalAlerts(match: MatchData | undefined, enabled: boolean): boolean 
  * clock, the 0–90′ event strip, then tabs for the pitch card and momentum,
  * statistics, lineups, commentary and pre-match facts. `compact` is the slim
  * version that opens inside a bet card. Renders nothing when the event has no
- * live data behind it.
+ * live data behind it. With `collapsible`, a Hide / Show switch folds away the
+ * tabs and pitch and keeps just the scoreboard; `place` picks the default
+ * (event: shown, market: hidden) and where the choice is remembered.
  */
 const MatchCentre = ({
   eventId,
   compact = false,
   showMyBets = !compact,
   goalAlerts = !compact,
+  collapsible = true,
+  place = 'event',
 }: {
   eventId: string
   compact?: boolean
   showMyBets?: boolean
   goalAlerts?: boolean
+  collapsible?: boolean
+  place?: TrackerPlace
 }) => {
   const { data: match, isLoading, dataUpdatedAt } = useMatchCentre(eventId)
   const clock = useMatchClock(match, dataUpdatedAt)
   const flash = useGoalAlerts(match, goalAlerts)
   const [tab, setTab] = useState<Tab>('tracker')
+  const [hiddenPref, setHiddenPref] = useState(() => readHidden(place, place === 'market'))
+  const hidden = collapsible && hiddenPref
+  const toggleHidden = () => {
+    writeHidden(place, !hiddenPref)
+    setHiddenPref(!hiddenPref)
+  }
 
   if (isLoading) {
     return (
@@ -101,34 +134,58 @@ const MatchCentre = ({
       <div className='overflow-hidden rounded-xl border border-border'>
         <MatchHeader match={match} clock={clock} compact={compact} goalFlash={flash} />
         {match.status !== 'scheduled' && <MatchTimeline match={match} />}
-        <nav className='flex overflow-x-auto border-b border-border bg-card'>
-          {tabs.map((t) => (
+        {hidden ? (
+          <div className='flex items-center justify-between gap-3 bg-card px-3 py-2 text-xs'>
+            <span className='text-neutral-10'>Match tracker hidden</span>
             <button
-              key={t.id}
               type='button'
-              onClick={() => setTab(t.id)}
-              className={`shrink-0 grow px-3 py-2 text-xs font-semibold transition-colors ${
-                tab === t.id ? 'border-b-2 border-[#2fbf71] text-black' : 'text-neutral-10 hover:text-black'
-              }`}
+              onClick={toggleHidden}
+              className='font-semibold text-black hover:underline'
             >
-              {t.label}
+              Show tracker
             </button>
-          ))}
-        </nav>
-        <div className={`bg-background ${tab === 'tracker' ? '' : 'p-3'} ${compact ? 'max-h-[420px] overflow-y-auto' : ''}`}>
-          {tab === 'tracker' && (
-            <div className='flex flex-col'>
-              <TrackerPitch match={match} />
-              <div className='p-3'>
-                <MomentumChart match={match} />
-              </div>
+          </div>
+        ) : (
+          <>
+            <nav className='flex items-stretch overflow-x-auto border-b border-border bg-card'>
+              {tabs.map((t) => (
+                <button
+                  key={t.id}
+                  type='button'
+                  onClick={() => setTab(t.id)}
+                  className={`shrink-0 grow px-3 py-2 text-xs font-semibold transition-colors ${
+                    tab === t.id ? 'border-b-2 border-[#2fbf71] text-black' : 'text-neutral-10 hover:text-black'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+              {collapsible && (
+                <button
+                  type='button'
+                  onClick={toggleHidden}
+                  className='shrink-0 px-3 py-2 text-xs font-semibold text-neutral-10 hover:text-black'
+                >
+                  Hide
+                </button>
+              )}
+            </nav>
+            <div className={`bg-background ${tab === 'tracker' ? '' : 'p-3'} ${compact ? 'max-h-[420px] overflow-y-auto' : ''}`}>
+              {tab === 'tracker' && (
+                <div className='flex flex-col'>
+                  <TrackerPitch match={match} />
+                  <div className='p-3'>
+                    <MomentumChart match={match} />
+                  </div>
+                </div>
+              )}
+              {tab === 'stats' && <StatsPanel match={match} />}
+              {tab === 'lineups' && <LineupsPanel match={match} />}
+              {tab === 'feed' && <CommentaryFeed match={match} />}
+              {tab === 'facts' && <PreMatchPanel match={match} />}
             </div>
-          )}
-          {tab === 'stats' && <StatsPanel match={match} />}
-          {tab === 'lineups' && <LineupsPanel match={match} />}
-          {tab === 'feed' && <CommentaryFeed match={match} />}
-          {tab === 'facts' && <PreMatchPanel match={match} />}
-        </div>
+          </>
+        )}
       </div>
       {showMyBets && <MyBetsOnMatch eventId={eventId} live={match.status === 'live'} />}
     </section>

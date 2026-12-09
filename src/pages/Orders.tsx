@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { isAxiosError } from 'axios'
 import { ArrowDown01Icon, Cancel01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -22,6 +23,7 @@ import {
   toMajorUnits,
 } from '../utils/functions'
 import ComboLegs from '../components/portfolio/ComboLegs'
+import ExchangeHistory from '../components/exchange/ExchangeHistory'
 import {
   marketLabel,
   refundLine,
@@ -131,6 +133,11 @@ const OrderRow = ({
               <span className='text-black'> · Limit order</span>
             )}
           </span>
+          {bet.mode === 'HOUSE' && (
+            <span className='rounded-full bg-brand-green/30 px-2 py-0.5 text-xs font-medium text-black'>
+              Against the House
+            </span>
+          )}
           <span
             className={`rounded-full px-2 py-0.5 text-xs font-medium ${badge.className}`}
           >
@@ -265,6 +272,11 @@ const ComboOrderRow = ({ combo }: { combo: ComboTicket }) => {
 }
 
 const Orders = () => {
+  // Bets placed through the usual slip, or Exchange orders and positions.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const view = searchParams.get('view') === 'exchange' ? 'exchange' : 'bets'
+  const setView = (next: 'bets' | 'exchange') =>
+    setSearchParams(next === 'exchange' ? { view: next } : {}, { replace: true })
   const [filters, setFilters] = useState<OrderFilters>({ status: [] })
   const [betToCancel, setBetToCancel] = useState<Bet | null>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
@@ -340,68 +352,95 @@ const Orders = () => {
         <h1 className='text-[18px] font-bold text-black md:text-[28px]'>
           Bet History
         </h1>
-        <FilterComponent
-          categories={orderFilterCategories}
-          initialFilters={filters}
-          onApply={(next) => setFilters({ status: next.status ?? [] })}
-          onReset={() => setFilters({ status: [] })}
-        />
+        {view === 'bets' && (
+          <FilterComponent
+            categories={orderFilterCategories}
+            initialFilters={filters}
+            onApply={(next) => setFilters({ status: next.status ?? [] })}
+            onReset={() => setFilters({ status: [] })}
+          />
+        )}
       </div>
 
-      {showOpenSection && (
-        <section className='flex flex-col gap-2'>
-          <h2 className='text-xs font-semibold text-neutral-10 uppercase'>
-            Open orders · {openOrders.length}
-          </h2>
-          <div className='divide-y divide-border/40 overflow-hidden rounded-lg bg-card'>
-            {openOrders.map((bet) => (
-              <OrderRow key={bet.id} bet={bet} onCancel={setBetToCancel} />
-            ))}
-          </div>
-        </section>
-      )}
+      <div className='flex w-full max-w-xs items-center gap-1 rounded-full bg-hover p-1'>
+        {(['bets', 'exchange'] as const).map((v) => (
+          <button
+            key={v}
+            type='button'
+            onClick={() => setView(v)}
+            className={`flex-1 rounded-full py-1.5 text-sm font-semibold capitalize transition-colors ${
+              view === v
+                ? 'bg-white text-black shadow-sm'
+                : 'text-neutral-10 hover:text-black'
+            }`}
+          >
+            {v}
+          </button>
+        ))}
+      </div>
 
-      <section className='flex flex-col gap-2'>
-        {showOpenSection && (
-          <h2 className='text-xs font-semibold text-neutral-10 uppercase'>
-            All orders
-          </h2>
-        )}
-        <div className='overflow-hidden rounded-lg bg-card'>
-          {isLoading ? (
-            <div className='flex flex-col gap-3 p-4'>
-              {Array.from({ length: 5 }).map((_, index) => (
-                <div key={index} className='h-16 animate-pulse rounded-lg bg-hover' />
-              ))}
-            </div>
-          ) : rows.length === 0 && !hasNextPage ? (
-            <p className='py-12 text-center text-sm text-neutral-10'>
-              {filter ? 'No bets match this filter yet.' : 'No bets yet.'}
-            </p>
-          ) : (
-            <div className='divide-y divide-border/40'>
-              {rows.map((row) =>
-                row.kind === 'combo' ? (
-                  <ComboOrderRow key={`combo:${row.combo.id}`} combo={row.combo} />
-                ) : (
-                  <OrderRow
-                    key={row.bet.id}
-                    bet={row.bet}
-                    onCancel={setBetToCancel}
-                  />
-                ),
-              )}
-              {hasNextPage && (
-                <div ref={sentinelRef} className='flex justify-center py-3'>
-                  {(isFetchingNextPage || rows.length === 0) && (
-                    <span className='text-xs text-neutral-10'>Loading more…</span>
+      {view === 'exchange' ? (
+        <ExchangeHistory />
+      ) : (
+        <>
+
+          {showOpenSection && (
+            <section className='flex flex-col gap-2'>
+              <h2 className='text-xs font-semibold text-neutral-10 uppercase'>
+                Open orders · {openOrders.length}
+              </h2>
+              <div className='divide-y divide-border/40 overflow-hidden rounded-lg bg-card'>
+                {openOrders.map((bet) => (
+                  <OrderRow key={bet.id} bet={bet} onCancel={setBetToCancel} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section className='flex flex-col gap-2'>
+            {showOpenSection && (
+              <h2 className='text-xs font-semibold text-neutral-10 uppercase'>
+                All orders
+              </h2>
+            )}
+            <div className='overflow-hidden rounded-lg bg-card'>
+              {isLoading ? (
+                <div className='flex flex-col gap-3 p-4'>
+                  {Array.from({ length: 5 }).map((_, index) => (
+                    <div key={index} className='h-16 animate-pulse rounded-lg bg-hover' />
+                  ))}
+                </div>
+              ) : rows.length === 0 && !hasNextPage ? (
+                <p className='py-12 text-center text-sm text-neutral-10'>
+                  {filter ? 'No bets match this filter yet.' : 'No bets yet.'}
+                </p>
+              ) : (
+                <div className='divide-y divide-border/40'>
+                  {rows.map((row) =>
+                    row.kind === 'combo' ? (
+                      <ComboOrderRow key={`combo:${row.combo.id}`} combo={row.combo} />
+                    ) : (
+                      <OrderRow
+                        key={row.bet.id}
+                        bet={row.bet}
+                        onCancel={setBetToCancel}
+                      />
+                    ),
+                  )}
+                  {hasNextPage && (
+                    <div ref={sentinelRef} className='flex justify-center py-3'>
+                      {(isFetchingNextPage || rows.length === 0) && (
+                        <span className='text-xs text-neutral-10'>Loading more…</span>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
             </div>
-          )}
-        </div>
-      </section>
+          </section>
+
+        </>
+      )}
 
       <ConfirmationModal
         open={Boolean(betToCancel)}

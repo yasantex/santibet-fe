@@ -12,7 +12,11 @@ import FilterComponent from '../components/globals/FilterComponent'
 import { notificationFilterCategories } from '../utils/filters'
 import { Button } from '../components/globals/Button'
 import { useSupport } from '../support/supportContext'
-import type { AppNotification, NotificationType } from '../types/notification.types'
+import type {
+  AppNotification,
+  NotificationReceipt,
+  NotificationType,
+} from '../types/notification.types'
 
 type NotificationFilterValues = Record<'type' | 'read', string[]>
 
@@ -45,6 +49,14 @@ const NotificationRow = ({ notification }: { notification: AppNotification }) =>
     if (!isRead) markRead()
     // Bonus updates open the bonus screen.
     if (notification.type === 'BONUS_UPDATE') navigate('/bonuses')
+    // A receipt opens what it's about: a combo opens My Bets; a bet, Exchange
+    // match or Cash Out opens its market, where "My bets" lists it.
+    const receipt = notification.data?.receipt as NotificationReceipt | undefined
+    if (receipt === 'COMBO') navigate('/orders')
+    else if (receipt) {
+      const market = notification.data?.marketId ?? notification.data?.marketSlug
+      navigate(typeof market === 'string' ? `/markets/${market}` : '/orders')
+    }
     // A support reply opens its conversation in the chat panel.
     if (notification.type === 'SUPPORT_REPLY') {
       const conversationId = notification.data?.conversationId

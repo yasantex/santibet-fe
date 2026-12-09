@@ -1,3 +1,4 @@
+import { leagueName, type MarketLeague } from './footballLeagues'
 import { formatSharePrice } from './functions'
 import { formatOdds, outcomeOdds } from './odds'
 import type { EventTeam, UiMarket } from '../types/market.types'
@@ -236,7 +237,7 @@ export const isPoolMarket = (market: { executionModel?: string | null }) =>
 export type OddsFormat = 'odds' | 'percent'
 
 export const outcomePriceLabel = (
-  market: { executionModel?: string | null },
+  market: { executionModel?: string | null; pricingPolicy?: string | null },
   outcome: {
     cents: number
     price: number
@@ -245,7 +246,8 @@ export const outcomePriceLabel = (
   },
   { format = 'percent' }: { format?: OddsFormat } = {},
 ): string => {
-  if (!isPoolMarket(market)) return formatSharePrice(outcome.cents)
+  // House markets (v3.5) read as odds / chance, like pools; the rest as a share price.
+  if (!isPoolMarket(market) && !market.pricingPolicy) return formatSharePrice(outcome.cents)
   if (format === 'percent') return `${outcome.percent}%`
   return formatOdds(outcomeOdds(outcome))
 }
@@ -425,9 +427,10 @@ export const marketSport = (market: { seriesKey?: string | null }): string | nul
 export const sportsLeagueCrumb = (market: {
   seriesKey?: string | null
   subtitle?: string | null
+  league?: MarketLeague | null
 }): { label: string; href: string } | null => {
   const sport = marketSport(market)
-  const league = market.subtitle?.trim()
+  const league = leagueName(market)
   if (!sport || !league) return null
   const params = new URLSearchParams({ sport, league })
   return { label: league, href: `/category/sports?${params.toString()}` }
@@ -489,7 +492,7 @@ export const groupedChoices = <M extends UiMarket>(markets: M[]) => {
 /**
  * A match imported as one Yes/No market per result ("Will A win?", "Draw?",
  * "Will B win?"): the choices, in the event's order, or null when the event
- * isn't a match. It reads as one "Match winner" question.
+ * isn't a match. It reads as one "Match Winner" question.
  */
 export const matchResultChoices = <M extends UiMarket>(event: {
   title: string

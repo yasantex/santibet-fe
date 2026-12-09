@@ -1,7 +1,5 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import { LiveBadge } from './LiveBits'
 import { useOddsFormat } from '../../hooks/useOddsFormat'
 import { useComboSlip } from '../../hooks/useComboSlip'
@@ -15,11 +13,11 @@ import TeamLogo from './TeamLogo'
 import { formatNairaCompact } from '../../utils/functions'
 import {
   buildSportsMatches,
+  championsLeagueWeek,
   groupMatchesByDay,
   hasKickoff,
   MATCH_COLUMN_LABELS,
   matchColumns,
-  preferMatchBoard,
   type MatchColumn,
   type MatchPick,
   type SportsMatch,
@@ -54,20 +52,13 @@ const PickButton = ({
       type='button'
       onClick={() => onPick(pick.market, pick.outcome)}
       title={pick.fullLabel}
-      className={`flex h-8 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg px-2.5 text-xs font-bold md:flex-none ${
+      className={`flex min-h-9 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold ${
         tone
-          ? TONE_STYLES[tone].button
-          : 'border border-border bg-white text-black hover:bg-hover'
+          ? `justify-center ${TONE_STYLES[tone].button}`
+          : 'justify-between border border-border bg-white text-black hover:bg-hover'
       } ${active ? 'ring-2 ring-black ring-offset-1' : ''}`}
     >
-      <span className='flex min-w-0 items-center gap-1.5'>
-        {/* Team-named picks (moneyline) get the crest; Draw / lines don't. */}
-        <TeamLogo
-          team={findTeam(pick.market.teams, pick.fullLabel ?? pick.label)}
-          size={14}
-        />
-        <span className='min-w-0 truncate uppercase'>{pick.label}</span>
-      </span>
+      <span className='min-w-0 truncate uppercase'>{pick.label}</span>
       <span className='shrink-0'>{priceLabel(pick.market, pick.outcome)}</span>
     </button>
   )
@@ -90,7 +81,8 @@ const Cell = ({
     )
   const outcomes = picks.map((p) => p.outcome)
   return (
-    <div className='flex gap-1.5 md:flex-col md:justify-center md:gap-1'>
+    // Two picks stretch to the height of the winner's three.
+    <div className='flex gap-1.5 md:h-full md:flex-col'>
       {picks.map((pick, i) => (
         <PickButton
           key={pick.outcome.id}
@@ -111,41 +103,37 @@ const MatchRow = ({
   match,
   columns,
   onPick,
+  showDate = false,
 }: {
   match: SportsMatch
   columns: MatchColumn[]
   onPick: Handler
+  /** For rows that aren't under a date heading. */
+  showDate?: boolean
 }) => (
   <div className='flex flex-col gap-2 rounded-xl border border-border px-4 py-3 transition-[border-color,box-shadow] duration-200 hover:border-brand-green/60 hover:shadow-[0_4px_16px_-8px_rgba(0,0,0,0.16)]'>
-    <div className='flex items-center justify-between gap-3'>
-      <div className='flex min-w-0 items-center gap-2 text-xs text-neutral-10'>
-        {/* Time and volume never wrap; only the league gives way. */}
-        {match.live ? (
-          <LiveBadge className='shrink-0' />
-        ) : !hasKickoff(match) ? null : (
-          <span className='shrink-0 whitespace-nowrap rounded-md bg-card px-2 py-0.5 font-semibold text-black'>
-            {kickoffLabel(match)}
-          </span>
-        )}
-        {match.volume > 0 && (
-          <span className='shrink-0 whitespace-nowrap'>
-            {formatNairaCompact(match.volume)} Vol
-          </span>
-        )}
-        {match.league && (
-          <span className='min-w-0 truncate'>· {match.league}</span>
-        )}
-      </div>
-      <Link
-        to={`/events/${match.eventId}`}
-        className='flex shrink-0 items-center gap-0.5 text-xs font-semibold text-neutral-10 hover:text-black'
-      >
-        {match.marketCount} market{match.marketCount === 1 ? '' : 's'}
-        <HugeiconsIcon icon={ArrowRight01Icon} size={12} />
-      </Link>
+    <div className='flex min-w-0 items-center gap-2 text-xs text-neutral-10'>
+      {match.live && <LiveBadge className='shrink-0' />}
+      {/* "Serie A · 1:00 PM": only the league gives way on a narrow screen. */}
+      {(match.league || (!match.live && hasKickoff(match))) && (
+        <span className='flex min-w-0 items-center gap-1 rounded-md bg-card px-2 py-0.5 font-semibold text-black'>
+          {match.league && <span className='min-w-0 truncate'>{match.league}</span>}
+          {!match.live && hasKickoff(match) && (
+            <span className='shrink-0 whitespace-nowrap'>
+              {match.league ? '· ' : ''}
+              {showDate ? kickoffDateLabel(match) : kickoffLabel(match)}
+            </span>
+          )}
+        </span>
+      )}
+      {match.volume > 0 && (
+        <span className='shrink-0 whitespace-nowrap'>
+          {formatNairaCompact(match.volume)} Vol
+        </span>
+      )}
     </div>
 
-    <div className={`grid grid-cols-1 gap-2 md:items-center md:gap-3 ${gridFor(columns.length)}`}>
+    <div className={`grid grid-cols-1 gap-2 md:gap-3 ${gridFor(columns.length)}`}>
       <Link
         to={`/events/${match.eventId}`}
         className='flex min-w-0 flex-col justify-center gap-1.5'
@@ -195,9 +183,8 @@ const kickoffDateLabel = (match: SportsMatch) => {
 }
 
 /**
- * One match as a card — for leagues whose games carry just one or two
- * markets, where a column-per-market board would be mostly "—". Teams with
- * crests, then one row of picks (moneyline, else the main market).
+ * One match as a card, for a match with nothing to put in the board's columns
+ * (only props). Teams with crests, then the main market's picks.
  */
 const MatchCard = ({ match, onPick }: { match: SportsMatch; onPick: Handler }) => {
   const { priceLabel } = useOddsFormat()
@@ -282,35 +269,33 @@ const MatchCard = ({ match, onPick }: { match: SportsMatch; onPick: Handler }) =
           </div>
         )}
       </div>
-
-      <div className='flex justify-end'>
-        <Link
-          to={href}
-          className='flex shrink-0 items-center gap-0.5 text-xs font-semibold text-neutral-10 hover:text-black'
-        >
-          {match.marketCount} market{match.marketCount === 1 ? '' : 's'}
-          <HugeiconsIcon icon={ArrowRight01Icon} size={12} />
-        </Link>
-      </div>
     </div>
   )
 }
 
-/** Polymarket-style sports board: matches by day — one row each with a
- *  column per market type for full leagues, cards for the rest. */
+/** Polymarket-style sports board: matches by day, one row each with a column
+ *  per market type. Matches made only of props show as cards. */
 const SportsMatchList = ({
   markets,
   onPick,
+  leadChampionsLeague = false,
 }: {
   markets: UiMarket[]
   onPick: Handler
+  /** Put this week's Champions League games first, in their own section. */
+  leadChampionsLeague?: boolean
 }) => {
   const matches = useMemo(() => buildSportsMatches(markets), [markets])
   const columns = useMemo(() => matchColumns(matches), [matches])
-  const days = useMemo(() => groupMatchesByDay(matches), [matches])
-  const board = useMemo(() => preferMatchBoard(matches), [matches])
+  const days = useMemo(() => {
+    const lead = leadChampionsLeague ? championsLeagueWeek(matches) : []
+    const rest = groupMatchesByDay(matches.filter((m) => !lead.includes(m)))
+    return lead.length
+      ? [{ label: lead[0].league, matches: lead, dated: true }, ...rest]
+      : rest
+  }, [matches, leadChampionsLeague])
 
-  if (!board) {
+  if (!columns.length) {
     // Cards: one dense grid (dates go on each card), live games first.
     const ordered = days.flatMap((d) => d.matches)
     const live = ordered.filter((m) => m.live)
@@ -345,6 +330,7 @@ const SportsMatchList = ({
   const onBoard = (m: SportsMatch) => columns.some((c) => m.cells[c]?.length)
   const split = days.map((day) => ({
     label: day.label,
+    dated: 'dated' in day,
     rows: day.matches.filter(onBoard),
     cards: day.matches.filter((m) => !onBoard(m)),
   }))
@@ -375,6 +361,7 @@ const SportsMatchList = ({
               match={match}
               columns={columns}
               onPick={onPick}
+              showDate={day.dated}
             />
           ))}
           {day.cards.length > 0 && (

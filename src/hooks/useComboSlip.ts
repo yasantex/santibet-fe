@@ -9,6 +9,7 @@ import {
   MAX_COMBO_LEGS,
 } from '../redux/comboSlipSlice'
 import { isMarketOpen, marketSport } from '../utils/marketDisplay'
+import { isResultMarket } from '../utils/sportsMatches'
 import { toMajorUnits } from '../utils/functions'
 import { showWarningToast } from '../utils/toastUtils'
 import type { UiMarket, UiOutcome } from '../types/market.types'
@@ -32,9 +33,14 @@ export const isSportsMarket = (market: {
 /** A combo needs two or more picks; a slip with just one places a single bet. */
 export const MIN_COMBO_LEGS = 2
 
+/** The match a market belongs to: its spreads and totals can come under a
+ *  separate "More Markets" event, but it's still the one game. */
+const matchIdOf = (market: UiMarket) =>
+  market.parentEventId || market.eventId || market.id
+
 const toLeg = (market: UiMarket, outcome: UiOutcome): ComboLeg => ({
   marketId: market.id,
-  eventId: market.eventId || market.id,
+  eventId: matchIdOf(market),
   outcomeId: outcome.id,
   outcomeLabel: outcome.label,
   marketTitle: market.title,
@@ -86,12 +92,14 @@ export const useComboSlip = () => {
    * - tapping the same outcome again removes it,
    * - tapping a different outcome of a market already on the ticket switches
    *   the pick within that market (allowed),
+   * - the same goes for a match's results when each is its own Yes/No market
+   *   (home, draw, away),
    * - tapping a market from an event that already has a *different* market is
    *   blocked with a clear message,
    * - otherwise it's added (up to the leg cap).
    */
   const toggle = (market: UiMarket, outcome: UiOutcome) => {
-    const eventId = market.eventId || market.id
+    const eventId = matchIdOf(market)
     // Same outcome already selected → deselect.
     if (legs.some((l) => l.outcomeId === outcome.id)) {
       dispatch(removeLeg(outcome.id))
@@ -102,7 +110,17 @@ export const useComboSlip = () => {
       return
     }
     const sameMarketOnTicket = legs.some((l) => l.marketId === market.id)
-    if (!sameMarketOnTicket) {
+    const otherResult = isResultMarket(market)
+      ? legs.find(
+          (l) =>
+            l.eventId === eventId &&
+            l.marketId !== market.id &&
+            isResultMarket({ title: l.marketTitle }),
+        )
+      : undefined
+    if (otherResult) {
+      dispatch(removeLeg(otherResult.outcomeId))
+    } else if (!sameMarketOnTicket) {
       // A different market from the same event is not allowed on a combo.
       if (legs.some((l) => l.eventId === eventId)) {
         showWarningToast(ONE_PER_EVENT_MESSAGE)
