@@ -19,15 +19,19 @@ import type { ComboLeg } from '../types/combo.types'
 export const ONE_PER_EVENT_MESSAGE =
   'You can only select one market per event in a combo bet.'
 
-/** Combos are sports-only — any market in the Sports category (incl. the
- *  API-Sports match markets, whose series key resolves to a sport). */
+/** Sports, Esports, or a subcategory of either (e.g. `sports-soccer`). */
+const COMBO_CATEGORY = /^e?sports(-|$)/
+
+/** Combos are sports-only: anything filed under Sports or Esports or below
+ *  them (Polymarket's soccer is `sports-soccer`; BE, 2026-12-07), plus the
+ *  API-Sports match markets, whose series key resolves to a sport. */
 export const isSportsMarket = (market: {
   seriesKey?: string | null
   category?: string
   categorySlug?: string
 }): boolean =>
-  market.categorySlug === 'sports' ||
-  (market.category ?? '').toLowerCase() === 'sports' ||
+  COMBO_CATEGORY.test((market.categorySlug ?? '').toLowerCase()) ||
+  COMBO_CATEGORY.test((market.category ?? '').toLowerCase()) ||
   marketSport(market) !== null
 
 /** A combo needs two or more picks; a slip with just one places a single bet. */
@@ -134,6 +138,30 @@ export const useComboSlip = () => {
     dispatch(addOrReplaceMarketLeg(toLeg(market, outcome)))
   }
 
+  /**
+   * Pick a market of a match, replacing whatever pick that match already has
+   * (e.g. moving from Over 2.5 to Over 1.5). Tapping the pick already on the
+   * ticket removes it, as with `toggle`. Returns whether a pick was replaced.
+   */
+  const pickForMatch = (market: UiMarket, outcome: UiOutcome): boolean => {
+    if (legs.some((l) => l.outcomeId === outcome.id)) {
+      dispatch(removeLeg(outcome.id))
+      return false
+    }
+    if (!isMarketOpen(market)) {
+      showWarningToast('This market is closed')
+      return false
+    }
+    const current = legs.find((l) => l.eventId === matchIdOf(market))
+    if (!current && legs.length >= MAX_COMBO_LEGS) {
+      showWarningToast(`A combo can have at most ${MAX_COMBO_LEGS} selections.`)
+      return false
+    }
+    if (current && current.marketId !== market.id) dispatch(removeLeg(current.outcomeId))
+    dispatch(addOrReplaceMarketLeg(toLeg(market, outcome)))
+    return !!current && current.marketId !== market.id
+  }
+
   const remove = (outcomeId: string) => dispatch(removeLeg(outcomeId))
   const clear = () => dispatch(clearSlip())
   /** Lock in re-quoted leg prices (outcomeId → price) the player accepted. */
@@ -157,6 +185,7 @@ export const useComboSlip = () => {
     isInSlip,
     selectedOutcomeIdForMarket,
     toggle,
+    pickForMatch,
     remove,
     clear,
     acceptPrices,

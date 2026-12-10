@@ -274,6 +274,10 @@ const MarketDetail = () => {
 
   // A single bet unless the player chooses to add this pick to a combo.
   const activeSportsMode = sportsMode ?? 'single'
+  // A market fetched on its own comes back as "General", so a match's lines
+  // (Over/Under, spread, BTTS) also count by the match's own category.
+  const comboable =
+    (!!market && isSportsMarket(market)) || (!!event && isSportsMarket(event))
   // House / Prediction / Exchange, from the market's books (first = default).
   const { house, sportsExchange, legacyExchange, modes, ai } = useMarketBooks(market?.id)
   const activeBook: BookMode =
@@ -696,7 +700,7 @@ const MarketDetail = () => {
           ref={slipRef}
           className='flex scroll-mt-28 flex-col gap-3 lg:sticky lg:top-24 lg:self-start'
         >
-          {isSportsMarket(market) && activeBook !== 'exchange' && (
+          {comboable && activeBook !== 'exchange' && (
             <div className='flex items-center gap-1 rounded-full bg-hover p-1'>
               {(['single', 'combo'] as const).map((mode) => (
                 <button
@@ -714,7 +718,7 @@ const MarketDetail = () => {
               ))}
             </div>
           )}
-          {isSportsMarket(market) &&
+          {comboable &&
           activeBook !== 'exchange' &&
           activeSportsMode === 'combo' ? (
             <ComboMarketPanel market={marketWithTeams ?? market} />

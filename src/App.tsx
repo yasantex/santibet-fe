@@ -34,6 +34,8 @@ const Leaderboard = lazy(() => import('./pages/Leaderboard'))
 const Rewards = lazy(() => import('./pages/Rewards'))
 const Bonuses = lazy(() => import('./pages/Bonuses'))
 const Promos = lazy(() => import('./pages/Promos'))
+// Tournaments: hidden until it's ready (route + header links commented out).
+// const Tournaments = lazy(() => import('./pages/Tournaments'))
 const HelpCenter = lazy(() => import('./pages/HelpCenter'))
 const ContactSupport = lazy(() => import('./pages/ContactSupport'))
 const Faqs = lazy(() => import('./pages/Faqs'))
@@ -83,6 +85,7 @@ function App() {
             <Route path='/terms/:slug' element={<ContentPage />} />
             <Route path='/faqs' element={<Faqs />} />
             <Route path='/promos' element={<Promos />} />
+            {/* <Route path='/tournaments' element={<Tournaments />} /> */}
             <Route path='/leaderboard' element={<Leaderboard />} />
             <Route path='/help-center' element={<HelpCenter />} />
             <Route path='/verify-account' element={<VerifyAccount />} />

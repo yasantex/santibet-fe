@@ -47,13 +47,15 @@ const lineGroup = (
   toPicks: (m: UiMarket) => MatchPick[],
   valueOf: (m: UiMarket) => number,
   main: UiMarket | undefined,
+  /** The strip's text for a line; totals show the plain number. */
+  format: (n: number) => string = (n) => `${Math.abs(n)}`,
 ): GameLineGroup => ({
   key,
   label,
   volume: volumeOf(markets),
   lines: markets.map((m) => ({
     id: m.id,
-    value: Number.isFinite(valueOf(m)) ? `${Math.abs(valueOf(m))}` : '-',
+    value: Number.isFinite(valueOf(m)) ? format(valueOf(m)) : '-',
     picks: toPicks(m),
   })),
   mainId: main?.id ?? markets[0].id,
@@ -114,8 +116,11 @@ export const buildGameLines = (
           MATCH_COLUMN_LABELS.spread,
           [...spreads].sort((a, b) => homeLine(a) - homeLine(b)),
           spreadPicks,
-          spreadValue,
+          // Signed from the home team's side ("−1.5", "+1.5"): unsigned, a
+          // team giving 1.5 and getting 1.5 would both read "1.5".
+          homeLine,
           mainLine(pricedLines(spreads, markets)) ?? mainLine(spreads),
+          (n) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : '0'),
         ),
       )
     }

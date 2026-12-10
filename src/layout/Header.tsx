@@ -210,6 +210,18 @@ const CategoryRow = () => {
                 >
                   Promos
                 </NavLink>
+                {/* Tournaments: hidden until it's ready.
+                <NavLink
+                  to='/tournaments'
+                  onClick={close}
+                  className={({ isActive }) =>
+                    `px-3 py-2 text-left text-sm hover:bg-hover lg:hidden ${
+                      isActive ? 'font-semibold text-black' : 'text-black/60'
+                    }`
+                  }
+                >
+                  Tournaments
+                </NavLink> */}
                 {visibleMoreLinks.map((link) => (
                   <div key={link.href} className='flex flex-col'>
                     <NavLink
@@ -375,6 +387,15 @@ const Header = () => {
             >
               Promos
             </NavLink>
+            {/* Tournaments: hidden until it's ready.
+            <NavLink
+              to='/tournaments'
+              className={({ isActive }) =>
+                isActive ? 'text-black' : 'text-black/60 hover:text-black'
+              }
+            >
+              Tournaments
+            </NavLink> */}
           </div>
         </div>
         <div className='flex items-center justify-end gap-5 w-full'>
