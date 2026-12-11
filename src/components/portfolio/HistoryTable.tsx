@@ -10,6 +10,7 @@ import {
 import MarketTitleLink from '../markets/MarketTitleLink'
 import { MarketThumb, OutcomeChip } from './PortfolioBits'
 import ComboLegs from './ComboLegs'
+import BetKindBadge from '../bets/BetKindBadge'
 import { usePriceOdds } from './betDisplay'
 import { formatCurrency, timeAgo } from '../../utils/functions'
 import type { Activity, ActivityKind } from './activity'
@@ -94,6 +95,7 @@ const HistoryRow = ({ a }: { a: Activity }) => {
           <div className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1'>
             <OutcomeChip label={a.outcomeLabel} price={a.price} />
             {odds && <span className='text-xs text-neutral-10'>{odds}</span>}
+            <BetKindBadge kind={a.betKind} />
           </div>
           {a.refundLine && (
             <span className='text-xs text-neutral-10'>{a.refundLine}</span>

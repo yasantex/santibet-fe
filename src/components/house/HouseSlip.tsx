@@ -203,7 +203,7 @@ const HouseSlip = ({
               {pickLabel ? `${pickLabel} – ` : ''}
               {market.title}
             </p>
-            <p className='text-xs text-neutral-10'>Against the House</p>
+            <p className='text-xs text-neutral-10'>vs SantiBet · fixed odds</p>
           </div>
           {book.isLive && <LiveBadge />}
         </div>
@@ -363,7 +363,7 @@ const HouseSlip = ({
                 ? 'Add funds'
                 : moved
                   ? 'Accept new odds'
-                  : (blocked ?? 'Place Bet (Against the House)')
+                  : (blocked ?? 'Place Bet (vs SantiBet)')
         }
         variation='primary'
         size='large'

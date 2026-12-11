@@ -11,6 +11,20 @@ export type {
 
 export type BetType = 'market' | 'limit'
 
+/**
+ * What kind of bet it is (`betTypes` on a lobby market, `betType` on a placed
+ * bet). HOUSE: vs SantiBet at fixed odds. EXCHANGE: against other customers.
+ * POOL: a share of a pool, odds float until close. FIXED_ODDS: an older
+ * fixed-odds bet (hedged, Kalshi, old internal book). COMBO: several picks.
+ */
+export type BetKind = 'HOUSE' | 'EXCHANGE' | 'POOL' | 'FIXED_ODDS' | 'COMBO'
+
+/** What `betType` can be on a single bet or position (GET /bets, /bets/positions). */
+export type SingleBetKind = Extract<BetKind, 'HOUSE' | 'POOL' | 'FIXED_ODDS'>
+
+/** The `betType` filter on GET /bets and /bets/positions. */
+export type BetKindFilter = 'house' | 'pool' | 'fixed_odds' | 'combo'
+
 export type BetStatus =
   | 'PENDING'
   | 'OPEN'
@@ -121,6 +135,8 @@ export interface Bet {
   bookId?: string | null
   /** v3.5: HOUSE, EXCHANGE, or LEGACY (pool, hedged, Kalshi). */
   mode?: 'HOUSE' | 'EXCHANGE' | 'LEGACY' | null
+  /** What kind of bet it is; absent on older APIs (see `betKindOf`). */
+  betType?: SingleBetKind | null
   marketId: string
   outcomeId: string
   status: BetStatus
@@ -204,6 +220,8 @@ export interface BetPosition {
   bookId?: string | null
   /** v3.5: HOUSE, EXCHANGE, or LEGACY (pool, hedged, Kalshi). */
   mode?: 'HOUSE' | 'EXCHANGE' | 'LEGACY' | null
+  /** What kind of bet it is; absent on older APIs (see `betKindOf`). */
+  betType?: SingleBetKind | null
   marketId: string
   outcomeId: string
   status: PositionStatusApi

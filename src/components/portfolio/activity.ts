@@ -5,7 +5,13 @@ import {
   isPoolPosition,
   toMajorUnits,
 } from '../../utils/functions'
-import type { Bet, BetPosition, ComboTicket } from '../../types/bet.types'
+import type {
+  Bet,
+  BetKind,
+  BetPosition,
+  ComboTicket,
+} from '../../types/bet.types'
+import { betKindOf } from '../../utils/betKind'
 import { formatOdds } from '../../utils/odds'
 import { marketLabel, refundLine, refundReason } from './betDisplay'
 
@@ -47,6 +53,8 @@ export type Activity = {
   marketStatus?: string
   settled: boolean
   outcomeLabel: string
+  /** vs SantiBet, Pool, Fixed odds, Combo… */
+  betKind: BetKind
   price?: string
   /** Probability (0–1) the pick was bought at, shown as odds and chance. */
   probability?: number
@@ -94,6 +102,7 @@ const betActivity = (bet: Bet): Activity | null => {
     marketStatus: bet.market?.status,
     settled: bet.result != null,
     outcomeLabel: bet.outcomeLabel ?? 'Outcome',
+    betKind: betKindOf(bet),
     price: betPriceLabel(bet),
     // Pool bets' price label is already their odds.
     probability: isPoolBet(bet) ? undefined : Number(bet.price) || undefined,
@@ -128,6 +137,7 @@ const positionActivity = (p: BetPosition): Activity | null => {
     marketStatus: p.market?.status,
     settled: kind !== 'cashout',
     outcomeLabel: p.outcomeLabel ?? 'Outcome',
+    betKind: betKindOf(p),
     // Pool positions show their odds ("143.14x"); others their share price.
     price: isPoolPosition(p)
       ? Number(p.odds) > 0
@@ -166,6 +176,7 @@ const comboActivity = (c: ComboTicket): Activity[] => {
       imageUrl: c.legs[0]?.market?.imageUrl,
       settled: true,
       outcomeLabel: 'Combined',
+      betKind: 'COMBO',
       price: formatOdds(c.combinedOdds),
       combo: c,
       refundLine:

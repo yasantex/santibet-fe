@@ -279,7 +279,8 @@ const MarketDetail = () => {
   const comboable =
     (!!market && isSportsMarket(market)) || (!!event && isSportsMarket(event))
   // House / Prediction / Exchange, from the market's books (first = default).
-  const { house, sportsExchange, legacyExchange, modes, ai } = useMarketBooks(market?.id)
+  const { house, sportsExchange, legacyExchange, modes, ai, predictionKind } =
+    useMarketBooks(market?.id, { betTypes: market?.betTypes })
   const activeBook: BookMode =
     bookMode && modes.includes(bookMode) ? bookMode : modes[0]
   const showBookCards = modes.length > 1 || modes[0] !== 'prediction'
@@ -491,7 +492,12 @@ const MarketDetail = () => {
             </div>
           </div>
 
-          <BookModeCards modes={modes} value={activeBook} onChange={setBookMode} />
+          <BookModeCards
+            modes={modes}
+            value={activeBook}
+            onChange={setBookMode}
+            predictionKind={predictionKind}
+          />
           {/* With the event's lines below, they are the House tiles. */}
           {activeBook === 'house' && house && !inMultiEvent && (
             <HouseOutcomesCard
