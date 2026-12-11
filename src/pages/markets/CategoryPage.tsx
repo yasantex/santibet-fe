@@ -619,8 +619,7 @@ const CategoryPage = () => {
   // elsewhere it opens the market to trade singly.
   const combo = useComboSlip()
   const handleOutcome = (m: UiMarket, o: UiOutcome) => {
-    // Polymarket's soccer matches take combos too (BE, 2026-12-07).
-    if (isSportsMarket(m) || m.categorySlug === 'sports-soccer') combo.toggle(m, o)
+    if (isSportsMarket(m)) combo.toggle(m, o)
     else goToTrade(m, o)
   }
 

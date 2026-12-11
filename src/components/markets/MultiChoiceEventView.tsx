@@ -17,6 +17,8 @@ import {
   useExchangeMarkets,
 } from '../../data_layer/exchange'
 import ModalComponent from '../globals/ModalComponent'
+import ComboMarketPanel from '../combo/ComboMarketPanel'
+import { isSportsMarket } from '../../hooks/useComboSlip'
 import {
   categoryIcon,
   eventMarketLabels,
@@ -253,21 +255,59 @@ const MultiChoiceEventView = ({
   const volume = (matchChoices ? allMarkets : event.markets).reduce((sum, m) => sum + (m.volume || 0), 0)
   const endDate = formatEndDate(event.closeTime || markets[0]?.closeTime)
 
+  // Sports picks can go on the bet slip as a combo leg instead of a single
+  // bet. Markets here can come back as "General", so the event decides too.
+  const [sportsMode, setSportsMode] = useState<'single' | 'combo'>('single')
+  const comboable =
+    activeBook !== 'exchange' &&
+    (isSportsMarket(event) || (!!selectedMarket && isSportsMarket(selectedMarket)))
+  const comboMode = comboable && sportsMode === 'combo'
+
   const panel = selectedMarket && (
-    <TradePanel
-      key={matchChoices && !selectedChoice ? selectedMarket.id : 'choice'}
-      market={selectedMarket}
-      selectedOutcome={selectedOutcome}
-      onSelectOutcome={(o) =>
-        setPick({ marketId: selectedMarket.id, outcomeId: o.id })
-      }
-      pick={
-        selectedChoice
-          ? { heading: 'Match Winner', label: selectedChoice.label }
-          : undefined
-      }
-      book={activeBook === 'exchange' && !selectedOnExchange ? modes[0] : activeBook}
-    />
+    <div className='flex flex-col gap-3'>
+      {comboable && (
+        <div className='flex items-center gap-1 rounded-full bg-hover p-1'>
+          {(['single', 'combo'] as const).map((mode) => (
+            <button
+              key={mode}
+              type='button'
+              onClick={() => setSportsMode(mode)}
+              className={`flex-1 cursor-pointer rounded-full py-1.5 text-sm font-semibold transition-colors ${
+                sportsMode === mode
+                  ? 'bg-white text-black shadow-sm'
+                  : 'text-neutral-10 hover:text-black'
+              }`}
+            >
+              {mode === 'single' ? 'Single bet' : 'Add to combo'}
+            </button>
+          ))}
+        </div>
+      )}
+      {comboMode ? (
+        <ComboMarketPanel
+          market={
+            selectedMarket.teams || !event.teams
+              ? selectedMarket
+              : { ...selectedMarket, teams: event.teams }
+          }
+        />
+      ) : (
+        <TradePanel
+          key={matchChoices && !selectedChoice ? selectedMarket.id : 'choice'}
+          market={selectedMarket}
+          selectedOutcome={selectedOutcome}
+          onSelectOutcome={(o) =>
+            setPick({ marketId: selectedMarket.id, outcomeId: o.id })
+          }
+          pick={
+            selectedChoice
+              ? { heading: 'Match Winner', label: selectedChoice.label }
+              : undefined
+          }
+          book={activeBook === 'exchange' && !selectedOnExchange ? modes[0] : activeBook}
+        />
+      )}
+    </div>
   )
 
   return (
