@@ -1,5 +1,8 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
+import MatchLinesModal from './MatchLinesModal'
 import { LiveBadge } from './LiveBits'
 import { useOddsFormat } from '../../hooks/useOddsFormat'
 import { useComboSlip } from '../../hooks/useComboSlip'
@@ -75,8 +78,11 @@ const Cell = ({
 }) => {
   if (!picks?.length)
     return (
-      <div className='hidden items-center justify-center text-xs text-neutral-10 md:flex'>
-        -
+      // Phones show one market at a time, so say it isn't offered; the
+      // desktop board just leaves the column blank.
+      <div className='flex min-h-9 items-center rounded-lg bg-hover px-3 text-xs text-neutral-10 md:justify-center md:bg-transparent md:px-0'>
+        <span className='md:hidden'>No {MATCH_COLUMN_LABELS[column]} for this match</span>
+        <span className='hidden md:inline'>-</span>
       </div>
     )
   const outcomes = picks.map((p) => p.outcome)
@@ -99,19 +105,49 @@ const Cell = ({
   )
 }
 
+/** Opens every line of the match (other handicaps, Over 1.5/3.5…): the list
+ *  only has room for, and only receives, each match's main lines. */
+const AllLinesButton = ({ match }: { match: SportsMatch }) => {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button
+        type='button'
+        onClick={() => setOpen(true)}
+        className='ml-auto flex shrink-0 cursor-pointer items-center gap-0.5 rounded-md px-1.5 py-0.5 font-semibold whitespace-nowrap text-black hover:bg-hover'
+      >
+        All lines
+        <HugeiconsIcon icon={ArrowRight01Icon} size={14} />
+      </button>
+      {open && (
+        <MatchLinesModal
+          eventId={match.eventId}
+          title={match.teams.length >= 2 ? match.teams.join(' vs ') : match.title}
+          open={open}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
+  )
+}
+
 const MatchRow = ({
   match,
   columns,
+  phoneColumn,
   onPick,
   showDate = false,
 }: {
   match: SportsMatch
   columns: MatchColumn[]
+  /** The one market type shown on phones (picked above the list). */
+  phoneColumn: MatchColumn
   onPick: Handler
   /** For rows that aren't under a date heading. */
   showDate?: boolean
 }) => (
   <div className='flex flex-col gap-2 rounded-xl border border-border px-4 py-3 transition-[border-color,box-shadow] duration-200 hover:border-brand-green/60 hover:shadow-[0_4px_16px_-8px_rgba(0,0,0,0.16)]'>
+    {/* Meta line: league · kickoff · volume, then "All lines". */}
     <div className='flex min-w-0 items-center gap-2 text-xs text-neutral-10'>
       {match.live && <LiveBadge className='shrink-0' />}
       {/* "Serie A · 1:00 PM": only the league gives way on a narrow screen. */}
@@ -131,6 +167,7 @@ const MatchRow = ({
           {formatNairaCompact(match.volume)} Vol
         </span>
       )}
+      <AllLinesButton match={match} />
     </div>
 
     <div className={`grid grid-cols-1 gap-2 md:gap-3 ${gridFor(columns.length)}`}>
@@ -147,13 +184,21 @@ const MatchRow = ({
           </span>
         ))}
       </Link>
-      {columns.map((column, i) => (
-        // On phones only the first column (moneyline) fits; the match page
-        // has the rest.
-        <div key={column} className={i > 0 ? 'hidden md:contents' : 'contents'}>
+      {columns.map((column) => (
+        // Phones have room for one column: the market picked above the list.
+        <div
+          key={column}
+          className={column === phoneColumn ? 'contents' : 'hidden md:contents'}
+        >
           <Cell column={column} picks={match.cells[column]} onPick={onPick} />
         </div>
       ))}
+      {/* A market the desktop board has no column for (it shows three). */}
+      {!columns.includes(phoneColumn) && (
+        <div className='md:hidden'>
+          <Cell column={phoneColumn} picks={match.cells[phoneColumn]} onPick={onPick} />
+        </div>
+      )}
     </div>
   </div>
 )
@@ -287,6 +332,12 @@ const SportsMatchList = ({
 }) => {
   const matches = useMemo(() => buildSportsMatches(markets), [markets])
   const columns = useMemo(() => matchColumns(matches), [matches])
+  // Phones show one market type at a time, chosen from every type on offer.
+  const phoneColumns = useMemo(() => matchColumns(matches, 4), [matches])
+  const [picked, setPicked] = useState<MatchColumn>('moneyline')
+  const phoneColumn = phoneColumns.includes(picked)
+    ? picked
+    : (phoneColumns[0] ?? 'moneyline')
   const days = useMemo(() => {
     const lead = leadChampionsLeague ? championsLeagueWeek(matches) : []
     const rest = groupMatchesByDay(matches.filter((m) => !lead.includes(m)))
@@ -339,6 +390,24 @@ const SportsMatchList = ({
 
   return (
     <div className='flex w-full flex-col gap-5'>
+      {phoneColumns.length > 1 && (
+        <div className='-mb-1 flex gap-2 overflow-x-auto pb-1 md:hidden'>
+          {phoneColumns.map((c) => (
+            <button
+              key={c}
+              type='button'
+              onClick={() => setPicked(c)}
+              className={`shrink-0 cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                c === phoneColumn
+                  ? 'border-black bg-text-black text-white dark:text-neutral-10'
+                  : 'border-border text-black'
+              }`}
+            >
+              {MATCH_COLUMN_LABELS[c]}
+            </button>
+          ))}
+        </div>
+      )}
       {split.map((day, d) => (
         <section key={day.label} className='flex flex-col gap-2'>
           <div className={`grid grid-cols-1 items-end gap-3 px-4 ${gridFor(columns.length)}`}>
@@ -360,6 +429,7 @@ const SportsMatchList = ({
               key={match.key}
               match={match}
               columns={columns}
+              phoneColumn={phoneColumn}
               onPick={onPick}
               showDate={day.dated}
             />

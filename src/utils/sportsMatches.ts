@@ -7,7 +7,8 @@ export type MatchColumn = 'moneyline' | 'spread' | 'total' | 'btts'
 
 export const MATCH_COLUMN_LABELS: Record<MatchColumn, string> = {
   moneyline: 'Match Winner',
-  spread: 'Spread',
+  // Nigerian bookmaker term for a spread.
+  spread: 'Handicap',
   total: 'Over/Under',
   btts: 'Both teams to score',
 }
