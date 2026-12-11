@@ -1,92 +1,198 @@
 /**
- * Daily Tournament: one market a day that every player can bet on. A right
- * call earns points (more for longer odds) and points rank the leaderboard.
+ * Tournaments (backend `feat/tournaments`, handoff updated 11 Dec 2026): a
+ * free-to-play competition on real SantiBet markets. Players stake free
+ * credits on questions; the board ranks net winnings (credits won − staked).
  *
- * Shapes are a frontend proposal until the backend API exists. Money is kobo
- * strings, like the rest of the API.
+ * Credits are whole numbers. Money (prizes) is kobo, sent as strings.
+ * Every list comes back as `{ data: [...] }`.
  */
 
-export type TournamentDayStatus = 'OPEN' | 'CLOSED' | 'SETTLED'
+export type TournamentStatus = 'RUNNING' | 'STOPPED'
 
-export interface TournamentOutcome {
-  id: string
-  label: string
-  /** Decimal odds, e.g. 2.1. */
-  odds: number
+export interface ListResponse<T> {
+  data: T[]
 }
 
-export interface TournamentEntry {
-  outcomeId: string
-  /** Kobo. */
-  stake: string
-  /** The odds the entry was placed at. */
-  odds: number
-  /** Points if this outcome wins. */
-  pointsIfRight: number
-  /** Set once the day settles: points earned (0 if wrong). */
-  pointsEarned: number | null
-  placedAt: string
-}
-
-export interface TournamentDay {
+/** `GET /tournaments` item. */
+export interface TournamentSummary {
   id: string
-  /** The tournament day, YYYY-MM-DD. */
-  date: string
-  question: string
-  /** Short context line, e.g. "Premier League · Sat 8:00 PM". */
-  subtitle: string
-  category: string
-  status: TournamentDayStatus
-  /** Entries close at this time. */
-  closesAt: string
-  outcomes: TournamentOutcome[]
-  /** Set when SETTLED. */
-  winningOutcomeId: string | null
+  /** Used in URLs. */
+  slug: string
+  name: string
+  description: string | null
+  status: TournamentStatus
   players: number
-  /** Kobo. */
-  minStake: string
-  /** Kobo. */
-  maxStake: string
-  /** The signed-in player's entry, if any. */
-  myEntry: TournamentEntry | null
+  joined: boolean
+  /** Credits; null if not joined. */
+  balance: number | null
+  startedAt: string | null
+  stoppedAt: string | null
+  /** When the next questions are added. */
+  nextDropAt: string | null
 }
 
-export type TournamentBoardPeriod = 'weekly' | 'all_time'
+export type TopUpEvery = 'DAILY' | 'WEEKLY'
 
-export interface TournamentBoardRow {
-  rank: number
-  handle: string
-  points: number
-  /** Days called right. */
-  correct: number
-  /** Days entered. */
-  played: number
-  /** Consecutive right calls up to today. */
-  streak: number
+export interface TournamentRules {
+  startingCredits: number
+  /** The minimum stake is always 1. */
+  maxStake: number
+  /** A pick returns at most stake × this. */
+  maxPayoutMultiple: number
+  /** A top-up brings the balance up to this… */
+  topUpTo: number
+  /** …only when it's below this… */
+  topUpBelow: number
+  /** …at most this often. */
+  topUpEvery: TopUpEvery
+  /** Settled picks needed to qualify for a weekly prize. */
+  weeklyQualifyPicks: number
+  /** Settled picks needed to qualify for a final prize. */
+  finalQualifyPicks: number
 }
+
+export type PrizePeriod = 'WEEKLY' | 'FINAL'
 
 export interface TournamentPrize {
-  fromRank: number
-  toRank: number
-  /** Kobo, per player in the range. */
-  amount: string
+  period: PrizePeriod
+  rankFrom: number
+  rankTo: number
+  kind: 'CASH' | 'BONUS_CREDIT'
+  /** Kobo, per player in the band. */
+  amountKobo: string
 }
 
-export interface TournamentBoard {
-  period: TournamentBoardPeriod
-  rows: TournamentBoardRow[]
-  total: number
-  /** The signed-in player's row; null if they haven't entered. */
-  me: TournamentBoardRow | null
-  /** When the weekly board resets (null for all-time). */
-  resetsAt: string | null
-  /** Weekly prizes (empty for all-time). */
+export interface TournamentMe {
+  joined: boolean
+  balance: number | null
+  joinedAt: string | null
+  /** Set only while the balance is low enough for a top-up. */
+  nextTopUpAt: string | null
+}
+
+/** `GET /tournaments/:slug` (and the join response). The summary fields
+ *  (description, dates) are typed optional in case the page omits them. */
+export interface TournamentDetail
+  extends Partial<Pick<TournamentSummary, 'id' | 'description' | 'startedAt' | 'stoppedAt'>> {
+  slug: string
+  name: string
+  status: TournamentStatus
+  nextDropAt: string | null
+  rules: TournamentRules
   prizes: TournamentPrize[]
+  players: number
+  me: TournamentMe
 }
 
-export interface EnterTournamentPayload {
-  dayId: string
+export type QuestionTab = 'open' | 'locked' | 'settled'
+export type QuestionStatus = 'OPEN' | 'LOCKED' | 'SETTLED' | 'VOID'
+export type PickStatus = 'OPEN' | 'WON' | 'LOST' | 'VOID'
+
+export interface QuestionOutcome {
+  id: string
+  label: string
+  /** Chance 0–1; only while the question is open. */
+  price: number | null
+  /** Decimal odds; only while open. */
+  odds: number | null
+}
+
+export interface QuestionPick {
   outcomeId: string
-  /** Kobo. */
-  stake: string
+  stake: number
+  potentialPayout: number
+  status: PickStatus
+  /** Credits paid back; null until settled. */
+  payout: number | null
+}
+
+export interface TournamentQuestion {
+  id: string
+  /** The real market: "Back this with real money" links to it. */
+  marketId: string
+  title: string
+  status: QuestionStatus
+  opensAt: string
+  locksAt: string
+  /** The market's category, or null. */
+  category: { id: string; name: string } | null
+  outcomes: QuestionOutcome[]
+  myPick: QuestionPick | null
+  winningOutcomeId: string | null
+}
+
+/** `GET /tournaments/:slug/picks` item. */
+export interface TournamentPickRow {
+  id: string
+  questionId: string
+  marketId: string
+  questionTitle: string
+  outcomeId: string
+  outcomeLabel: string
+  stake: number
+  priceAtPick: number
+  potentialPayout: number
+  status: PickStatus
+  payout: number | null
+  createdAt: string
+  settledAt: string | null
+}
+
+export type CreditReason =
+  | 'START'
+  | 'TOP_UP'
+  | 'STAKE'
+  | 'PAYOUT'
+  | 'VOID_REFUND'
+  | 'ADMIN_ADJUST'
+
+/** `GET /tournaments/:slug/credits` item. */
+export interface CreditLine {
+  id: string
+  /** Signed: negative for a stake, positive for anything added. */
+  delta: number
+  balanceAfter: number
+  reason: CreditReason
+  note: string | null
+  createdAt: string
+}
+
+export type BoardPeriod = 'week' | 'overall'
+
+export interface BoardRow {
+  rank: number
+  handle: string
+  /** Credits won − credits staked; negative when they've lost more. */
+  netWinnings: number
+  picksWon: number
+  settledPicks: number
+  /** 0–1. */
+  winRate: number
+  /** Has `qualifyPicks` settled picks, so can win a prize. */
+  qualified: boolean
+}
+
+/** `GET /tournaments/:slug/leaderboard`. */
+export interface TournamentBoard {
+  period: BoardPeriod
+  /** When this board's period began. */
+  from: string | null
+  /** Settled picks needed to qualify on this board. */
+  qualifyPicks: number
+  /** Ranked players, for paging. */
+  total: number
+  data: BoardRow[]
+  /** The player's own row, for pinning. */
+  me: BoardRow | null
+}
+
+export interface PickPayload {
+  outcomeId: string
+  stake: number
+}
+
+/** `POST …/pick`: the pick, plus the player's credits left after it. */
+export interface PickResponse extends Partial<TournamentPickRow> {
+  potentialPayout: number
+  balance: number
 }
