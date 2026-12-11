@@ -34,6 +34,13 @@ import { showSuccessToast, showWarningToast } from '../utils/toastUtils'
 import type { Bet } from '../types/bet.types'
 import type { ComboStatus, ComboTicket } from '../types/combo.types'
 import { formatOdds, oddsFromPrice, priceAndOdds } from '../utils/odds'
+import BetKindBadge from '../components/bets/BetKindBadge'
+import {
+  BET_KIND_TABS,
+  betKindOf,
+  isBetKindTab,
+  type BetKindTab,
+} from '../utils/betKind'
 
 /** A single bet, or a combo ticket, merged into one newest-first list. */
 type OrderListItem =
@@ -112,6 +119,9 @@ const OrderRow = ({
   onCancel: (bet: Bet) => void
 }) => {
   const label = bet.outcomeLabel ?? 'Outcome'
+  // The pick alone ("Yes") doesn't say what it answers: show the market's
+  // question with it, "Will Crystal Palace FC win? · Yes".
+  const question = bet.market?.title
   const badge = betBadge(bet)
   const refund =
     bet.result === 'VOID'
@@ -126,18 +136,15 @@ const OrderRow = ({
   return (
     <article className='flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between'>
       <div className='min-w-0'>
-        <div className='flex items-center gap-2'>
-          <span className='text-sm font-semibold capitalize'>
-            <span className={outcomeLabelClass(label)}>{label}</span>
+        <div className='flex flex-wrap items-center gap-2'>
+          <span className='min-w-0 text-sm font-semibold'>
+            {question && <span className='text-black'>{question} · </span>}
+            <span className={`capitalize ${outcomeLabelClass(label)}`}>{label}</span>
             {bet.type === 'limit' && (
               <span className='text-black'> · Limit order</span>
             )}
           </span>
-          {bet.mode === 'HOUSE' && (
-            <span className='rounded-full bg-brand-green/30 px-2 py-0.5 text-xs font-medium text-black'>
-              Against the House
-            </span>
-          )}
+          <BetKindBadge kind={betKindOf(bet)} />
           <span
             className={`rounded-full px-2 py-0.5 text-xs font-medium ${badge.className}`}
           >
@@ -152,7 +159,7 @@ const OrderRow = ({
           settled={bet.result != null}
           className='mt-1 block max-w-md truncate text-left text-xs text-neutral-10'
         >
-          {marketLabel(bet.market, bet.marketId)}
+          {bet.market?.eventTitle ?? marketLabel(bet.market, bet.marketId)}
         </MarketTitleLink>
         {bet.status === 'REJECTED' && bet.rejectReason && (
           <p className='mt-1 text-xs text-error'>{bet.rejectReason}</p>
@@ -221,10 +228,11 @@ const ComboOrderRow = ({ combo }: { combo: ComboTicket }) => {
     >
       <div className='flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between'>
         <div className='min-w-0'>
-          <div className='flex items-center gap-2'>
+          <div className='flex flex-wrap items-center gap-2'>
             <span className='text-sm font-semibold text-black'>
-              Combo · {combo.legs.length} picks
+              {combo.legs.length} picks
             </span>
+            <BetKindBadge kind='COMBO' />
             <span
               className={`rounded-full px-2 py-0.5 text-xs font-medium ${badge.className}`}
             >
@@ -272,11 +280,18 @@ const ComboOrderRow = ({ combo }: { combo: ComboTicket }) => {
 }
 
 const Orders = () => {
-  // Bets placed through the usual slip, or Exchange orders and positions.
+  // One tab per kind of bet (`?type=`); `?view=exchange` is the old link to
+  // the Exchange tab.
   const [searchParams, setSearchParams] = useSearchParams()
-  const view = searchParams.get('view') === 'exchange' ? 'exchange' : 'bets'
-  const setView = (next: 'bets' | 'exchange') =>
-    setSearchParams(next === 'exchange' ? { view: next } : {}, { replace: true })
+  const typeParam = searchParams.get('type')
+  const tab: BetKindTab = isBetKindTab(typeParam)
+    ? typeParam
+    : searchParams.get('view') === 'exchange'
+      ? 'exchange'
+      : 'all'
+  const setTab = (next: BetKindTab) =>
+    setSearchParams(next === 'all' ? {} : { type: next }, { replace: true })
+  const betType = tab === 'all' || tab === 'exchange' ? undefined : tab
   const [filters, setFilters] = useState<OrderFilters>({ status: [] })
   const [betToCancel, setBetToCancel] = useState<Bet | null>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
@@ -284,10 +299,11 @@ const Orders = () => {
 
   // Resting orders get their own section on the unfiltered view so they're
   // never buried under history.
-  const openQuery = useBets('OPEN', 50)
-  // Filtered on the server by `state`; combos come with it, paged alongside.
+  const openQuery = useBets('OPEN', 50, undefined, undefined, tab === 'all')
+  // Filtered on the server by `state` and `betType`; combos come with it,
+  // paged alongside.
   const { data, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } =
-    useBets(undefined, 20, filter)
+    useBets(undefined, 20, filter, betType, tab !== 'exchange')
 
   const { mutateAsync: cancelBet, isPending: isCancelling } = useCancelBet(
     betToCancel?.id ?? '',
@@ -297,7 +313,7 @@ const Orders = () => {
     () => (openQuery.data?.pages ?? []).flatMap((page) => page.data),
     [openQuery.data],
   )
-  const showOpenSection = !filter && openOrders.length > 0
+  const showOpenSection = tab === 'all' && !filter && openOrders.length > 0
   const openIds = useMemo(() => new Set(openOrders.map((b) => b.id)), [openOrders])
   const bets = useMemo<Bet[]>(
     () =>
@@ -352,7 +368,7 @@ const Orders = () => {
         <h1 className='text-[18px] font-bold text-black md:text-[28px]'>
           Bet History
         </h1>
-        {view === 'bets' && (
+        {tab !== 'exchange' && (
           <FilterComponent
             categories={orderFilterCategories}
             initialFilters={filters}
@@ -362,24 +378,30 @@ const Orders = () => {
         )}
       </div>
 
-      <div className='flex w-full max-w-xs items-center gap-1 rounded-full bg-hover p-1'>
-        {(['bets', 'exchange'] as const).map((v) => (
+      <div
+        role='tablist'
+        aria-label='Bet type'
+        className='flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-full bg-hover p-1'
+      >
+        {BET_KIND_TABS.map((t) => (
           <button
-            key={v}
+            key={t.value}
             type='button'
-            onClick={() => setView(v)}
-            className={`flex-1 rounded-full py-1.5 text-sm font-semibold capitalize transition-colors ${
-              view === v
+            role='tab'
+            aria-selected={tab === t.value}
+            onClick={() => setTab(t.value)}
+            className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold whitespace-nowrap transition-colors sm:px-4 ${
+              tab === t.value
                 ? 'bg-white text-black shadow-sm'
                 : 'text-neutral-10 hover:text-black'
             }`}
           >
-            {v}
+            {t.label}
           </button>
         ))}
       </div>
 
-      {view === 'exchange' ? (
+      {tab === 'exchange' ? (
         <ExchangeHistory />
       ) : (
         <>
@@ -412,7 +434,9 @@ const Orders = () => {
                 </div>
               ) : rows.length === 0 && !hasNextPage ? (
                 <p className='py-12 text-center text-sm text-neutral-10'>
-                  {filter ? 'No bets match this filter yet.' : 'No bets yet.'}
+                  {filter || tab !== 'all'
+                    ? 'No bets match this filter yet.'
+                    : 'No bets yet.'}
                 </p>
               ) : (
                 <div className='divide-y divide-border/40'>

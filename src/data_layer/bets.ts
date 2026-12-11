@@ -10,6 +10,7 @@ import {
 import { BET_PORTFOLIO_KEY, BONUS_KEY } from './queryKeys'
 import type {
   Bet,
+  BetKindFilter,
   BetListResponse,
   BetPosition,
   BetPositionListResponse,
@@ -139,12 +140,23 @@ const pageParams = (pageParam: string | undefined) => {
   return { cursor: cursor || undefined, combosCursor: combosCursor || undefined }
 }
 
-export const useBets = (status?: string, limit = 20, state?: BetState) =>
+/**
+ * `betType` narrows to one kind: house, pool or fixed_odds (singles only, no
+ * `combos`), or combo (`data` empty, combos only). Exchange bets have their
+ * own lists.
+ */
+export const useBets = (
+  status?: string,
+  limit = 20,
+  state?: BetState,
+  betType?: BetKindFilter,
+  enabled = true,
+) =>
   useSantiBetInfiniteQuery<BetListResponse>({
     path: '/bets',
-    queryKey: ['bets', { status, limit, state }],
-    params: { status, limit, state },
-    enabled: true,
+    queryKey: ['bets', { status, limit, state, betType }],
+    params: { status, limit, state, betType },
+    enabled,
     getNextPageParam: nextPage,
     pageParamToParams: pageParams,
   })
@@ -154,11 +166,12 @@ export const useBetPositions = (
   limit = 20,
   enabled = true,
   state?: BetState,
+  betType?: BetKindFilter,
 ) =>
   useSantiBetInfiniteQuery<BetPositionListResponse>({
     path: '/bets/positions',
-    queryKey: ['bet-positions', { status, limit, state }],
-    params: { status, limit, state },
+    queryKey: ['bet-positions', { status, limit, state, betType }],
+    params: { status, limit, state, betType },
     enabled,
     getNextPageParam: nextPage,
     pageParamToParams: pageParams,

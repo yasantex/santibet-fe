@@ -33,7 +33,7 @@ const POINTS: Record<BookMode, string[]> = {
 
 /** The side card that explains both ways to bet, one tab each. */
 const TABS: Record<BookMode, [string, typeof Target02Icon]> = {
-  house: ['Against the House', Home01Icon],
+  house: ['vs SantiBet', Home01Icon],
   prediction: ['Prediction', Target02Icon],
   exchange: ['Exchange', ArrowDataTransferHorizontalIcon],
 }

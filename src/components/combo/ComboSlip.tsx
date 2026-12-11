@@ -357,7 +357,7 @@ const ComboSlip = ({
       return
     }
     if (mixedBooks) {
-      setError('Against the House selections can’t be combined with older markets.')
+      setError('Selections against SantiBet can’t be combined with older markets.')
       return
     }
     const closedLeg = legs.find(
@@ -586,7 +586,7 @@ const ComboSlip = ({
               ))}
               {mixedBooks && (
                 <p className='rounded-lg bg-warning/10 px-3 py-2 text-xs font-medium text-black'>
-                  Against the House selections can’t be combined with selections
+                  Selections against SantiBet can’t be combined with selections
                   from older markets. Remove one kind to continue.
                 </p>
               )}

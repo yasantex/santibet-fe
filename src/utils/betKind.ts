@@ -1,0 +1,53 @@
+import type {
+  Bet,
+  BetKind,
+  BetKindFilter,
+  BetPosition,
+} from '../types/bet.types'
+
+/** What each kind of bet is called on screen (slip, history, tabs). */
+export const BET_KIND_LABEL: Record<BetKind, string> = {
+  HOUSE: 'vs SantiBet',
+  EXCHANGE: 'Exchange',
+  POOL: 'Pool',
+  FIXED_ODDS: 'Fixed odds',
+  COMBO: 'Combo',
+}
+
+/** One line on how each kind pays, for the slip and tooltips. */
+export const BET_KIND_HINT: Record<BetKind, string> = {
+  HOUSE: 'Against SantiBet at fixed odds. Your payout is set when you bet.',
+  EXCHANGE: 'Against other customers at your own odds.',
+  POOL: "A share of the pool. Odds change until the market closes; if nobody bets against you, your stake comes back.",
+  FIXED_ODDS: 'Fixed odds. Your payout is set when you bet.',
+  COMBO: 'Several picks in one bet. Every pick must win.',
+}
+
+/**
+ * A single bet's kind: the API's `betType`, else worked out from older
+ * fields (`mode`, then whether it's a pool).
+ */
+export const betKindOf = (bet: Bet | BetPosition): BetKind => {
+  if (bet.betType) return bet.betType
+  if (bet.mode === 'HOUSE') return 'HOUSE'
+  if (bet.mode === 'EXCHANGE') return 'EXCHANGE'
+  const pool = bet.executionModel
+    ? bet.executionModel === 'PARIMUTUEL'
+    : (bet.estimated ?? false)
+  return pool ? 'POOL' : 'FIXED_ODDS'
+}
+
+/** The Bet History tabs, in order. Exchange bets come from their own lists. */
+export type BetKindTab = 'all' | BetKindFilter | 'exchange'
+
+export const BET_KIND_TABS: { value: BetKindTab; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'house', label: BET_KIND_LABEL.HOUSE },
+  { value: 'exchange', label: BET_KIND_LABEL.EXCHANGE },
+  { value: 'combo', label: BET_KIND_LABEL.COMBO },
+  { value: 'pool', label: BET_KIND_LABEL.POOL },
+  { value: 'fixed_odds', label: BET_KIND_LABEL.FIXED_ODDS },
+]
+
+export const isBetKindTab = (v: string | null): v is BetKindTab =>
+  BET_KIND_TABS.some((t) => t.value === v)

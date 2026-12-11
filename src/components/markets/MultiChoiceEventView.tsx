@@ -241,7 +241,10 @@ const MultiChoiceEventView = ({
   }, [views, matchChoices, markets, labels, event.teams])
   const exchangeOn = exchangeRows.length > 0
   // The selected choice's own books decide House vs Prediction.
-  const { modes: selectedModes } = useMarketBooks(selectedMarket?.id)
+  const { modes: selectedModes, predictionKind } = useMarketBooks(
+    selectedMarket?.id,
+    { betTypes: selectedMarket?.betTypes },
+  )
   const modes: BookMode[] =
     exchangeOn || selectedModes.includes('exchange')
       ? [...new Set<BookMode>([selectedModes[0], 'exchange'])]
@@ -333,7 +336,12 @@ const MultiChoiceEventView = ({
           </div>
         </div>
 
-        <BookModeCards modes={modes} value={activeBook} onChange={setBookMode} />
+        <BookModeCards
+          modes={modes}
+          value={activeBook}
+          onChange={setBookMode}
+          predictionKind={predictionKind}
+        />
 
         <EventOutcomesChart markets={markets} labels={labels} />
 
