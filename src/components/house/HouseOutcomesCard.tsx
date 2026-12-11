@@ -42,7 +42,7 @@ const HouseOutcomesCard = ({
         <span className='flex items-center gap-2'>
           {book.isLive && <LiveBadge />}
           <span className='rounded-full bg-brand-green px-3 py-1 text-xs font-semibold text-black dark:text-text-black!'>
-            Against the House
+            vs SantiBet
           </span>
         </span>
       </div>

@@ -122,7 +122,7 @@ const HouseComboPanel = ({
       <div className='flex flex-1 flex-col gap-2.5 overflow-y-auto px-5 py-4'>
         <div className='flex items-center justify-between'>
           <p className='text-xs font-semibold text-neutral-10 uppercase'>
-            Combo · {legs.length} selections · Against the House
+            Combo · {legs.length} selections · vs SantiBet
           </p>
           <button
             type='button'
@@ -251,7 +251,7 @@ const HouseComboPanel = ({
                 ? 'Add funds'
                 : moved
                   ? 'Accept new odds'
-                  : (blocked ?? 'Place Combo (Against the House)')
+                  : (blocked ?? 'Place Combo (vs SantiBet)')
           }
           variation='primary'
           size='large'

@@ -75,7 +75,7 @@ export const accountRefusalText = (
     // while this page still showed the older slip.
     case 'USE_BOOK_QUOTE':
     case 'USE_BOOK_ORDER':
-      return 'This market now takes bets Against the House and on the Exchange. Refresh the page to bet on it.'
+      return 'This market now takes bets against SantiBet and on the Exchange. Refresh the page to bet on it.'
     case 'UNDERAGE':
       return 'You must be 18 or older to bet on SantiBet.'
     case 'KYC_REQUIRED':

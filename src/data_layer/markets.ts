@@ -212,6 +212,7 @@ export const normalizeLobbyMarket = (
     rules: m.rules,
     minStakeMinor: toMinStakeMinor(m.minStakeMinor),
     executionModel: m.executionModel ?? null,
+    betTypes: Array.isArray(m.betTypes) ? m.betTypes : undefined,
     pricingPolicy: m.pricingPolicy ?? null,
     tradeCount: typeof m.tradeCount === 'number' ? m.tradeCount : null,
     outcomes,

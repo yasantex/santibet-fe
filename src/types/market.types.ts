@@ -1,3 +1,5 @@
+import type { BetKind } from './bet.types'
+
 // ── Raw API shapes (GET /api/market/*) ───────────────────────────────
 
 export type MarketStatus =
@@ -258,6 +260,9 @@ export interface UiMarket {
   minStakeMinor?: number | null
   /** Lobby feed only; absent on the raw catalogue. */
   executionModel?: ExecutionModel | null
+  /** How a new bet can be placed right now. Empty: no new bets. Absent on
+   *  older APIs (fall back to the market's books). */
+  betTypes?: BetKind[]
   /** v3.5: how the House book prices (SPORTS_FEED_ONLY, AI_DYNAMIC,
    *  POLYMARKET_DYNAMIC); null on legacy markets. */
   pricingPolicy?: string | null
@@ -364,6 +369,8 @@ export interface LobbyMarket {
   /** Minimum stake for this market, in kobo (minor units). */
   minStakeMinor?: number | string | null
   executionModel?: ExecutionModel
+  /** How a new bet can be placed right now; empty = no new bets. */
+  betTypes?: BetKind[]
   /** v3.5: set on House markets; null on legacy ones. */
   pricingPolicy?: string | null
   /** Filled single bets + combo legs on this market. */

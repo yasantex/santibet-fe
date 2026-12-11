@@ -6,6 +6,8 @@ import CashOutButton from '../markets/CashOutButton'
 import ShareBetButton from '../markets/ShareBetButton'
 import MarketTitleLink from '../markets/MarketTitleLink'
 import BonusBetBadge from '../bonus/BonusBetBadge'
+import BetKindBadge from '../bets/BetKindBadge'
+import { betKindOf } from '../../utils/betKind'
 import { MarketThumb, OutcomeChip } from './PortfolioBits'
 import {
   canCashOut,
@@ -88,7 +90,7 @@ const PositionRow = ({ row }: { row: Extract<Row, { kind: 'position' }> }) => {
           >
             {row.title}
           </MarketTitleLink>
-          <div className='flex items-center gap-2'>
+          <div className='flex flex-wrap items-center gap-2'>
             {outcomeLabel && (
               <OutcomeChip
                 label={outcomeLabel}
@@ -101,7 +103,7 @@ const PositionRow = ({ row }: { row: Extract<Row, { kind: 'position' }> }) => {
                 shares
               </span>
             )}
-            {pool && <span className='text-xs text-neutral-10'>Pool</span>}
+            <BetKindBadge kind={betKindOf(position)} />
             {isBonusPosition(position) && <BonusBetBadge />}
           </div>
         </div>
