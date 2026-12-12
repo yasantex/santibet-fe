@@ -22,6 +22,9 @@ import { marketHref } from '../utils/marketDisplay'
 import type { UiEvent, UiMarket, UiOutcome } from '../types/market.types'
 import { formatNairaCompact } from '../utils/functions'
 import { pickHotTopics } from '../utils/topicRelevance'
+import BetTypeTabs from '../components/bets/BetTypeTabs'
+import useLobbyBetTab from '../hooks/useLobbyBetTab'
+import { eventsForBetTab } from '../utils/betKind'
 
 type MarketFilters = Record<'status' | 'sort', string[]>
 
@@ -72,6 +75,8 @@ const MarketsDashboard = () => {
   })
 
   const { isFavorite, toggle: toggleFavorite } = useFavorites()
+  // vs SantiBet / Exchange / Pool: filters the grid below (not the rails).
+  const { tab: betTab, setTab: setBetTab, betType } = useLobbyBetTab()
 
   const {
     data,
@@ -84,13 +89,18 @@ const MarketsDashboard = () => {
   } = useEventsInfinite(
     // Sorted server-side: the API puts AI markets first, then applies `sort`
     // within each group, so the grid must not re-sort what it gets back.
-    { limit: 60, sort: toSortParam(filters.sort[0]) },
+    { limit: 60, sort: toSortParam(filters.sort[0]), betType },
     { keepPrevious: true },
   )
-  // Every page loaded so far (grid + category chips); "Load more" appends a page.
+  // Every page loaded so far (grid + category chips); "Load more" appends a
+  // page. Filtered here too until the API applies `betType` itself.
   const events = useMemo(
-    () => (data?.pages ?? []).flatMap((p) => p.events),
-    [data],
+    () =>
+      eventsForBetTab(
+        (data?.pages ?? []).flatMap((p) => p.events),
+        betTab,
+      ),
+    [data, betTab],
   )
   // The hero carousel only looks at the first page, so it stays put as more load.
   const firstPageEvents = useMemo(() => data?.pages[0]?.events ?? [], [data])
@@ -338,6 +348,16 @@ const MarketsDashboard = () => {
         </section>
       )}
 
+      <BetTypeTabs
+        value={betTab}
+        onChange={(tab) => {
+          // The category may have nothing of the new kind.
+          setActiveCategory('All')
+          setBetTab(tab)
+        }}
+        markets={(data?.pages ?? []).flatMap((p) => p.events).flatMap((e) => e.markets)}
+      />
+
       {categories.length > 1 && (
         <div className='flex items-center gap-2'>
           <div className='hide-scroll-bar flex items-center gap-2 overflow-x-auto'>
@@ -400,7 +420,11 @@ const MarketsDashboard = () => {
               ))}
           {!isLoading && !gridMarkets.length && (
             <p className='col-span-full py-16 text-center text-sm text-neutral-10'>
-              No markets in this category yet.
+              {betTab === 'all'
+                ? 'No markets in this category yet.'
+                : hasNextPage
+                  ? 'None of these yet. Load more to look further.'
+                  : 'No markets of this type here yet.'}
             </p>
           )}
         </div>
