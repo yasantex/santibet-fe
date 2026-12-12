@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
+import { eventsForBetTab } from '../utils/betKind'
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -434,6 +435,8 @@ export interface EventQueryParams extends QueryParams {
   /** `trending`: partner-volume score ("Breaking"). `most_bets`: open events
    *  ranked by SantiBet bets in the last 24h (the Trending tab). */
   sort?: 'trending' | 'closing_soon' | 'newest' | 'most_bets'
+  /** Only events with a market taking this kind of bet now (lobby feed). */
+  betType?: 'house' | 'exchange' | 'pool' | 'fixed_odds'
   limit?: number
 }
 
@@ -600,17 +603,22 @@ export const LIVE_INTERVALS = [
  * Crypto category and merged in. Pass `category` to scope the result.
  */
 export const useLiveBets = (
-  opts: { limit?: number; category?: string; enabled?: boolean } = {},
+  opts: {
+    limit?: number
+    category?: string
+    enabled?: boolean
+    betType?: EventQueryParams['betType']
+  } = {},
 ) => {
-  const { limit = 40, category, enabled = true } = opts
+  const { limit = 40, category, enabled = true, betType } = opts
   const wantsCrypto =
     enabled && (!category || category.toLowerCase() === 'crypto')
-  const live = useLiveEvents({ limit }, enabled)
+  const live = useLiveEvents({ limit, betType }, enabled)
   const crypto = useQuery({
-    queryKey: ['live-crypto-series'],
+    queryKey: ['live-crypto-series', betType],
     enabled: wantsCrypto,
     refetchInterval: 15000,
-    queryFn: () => fetchEvents({ category: 'crypto', limit: 100 }),
+    queryFn: () => fetchEvents({ category: 'crypto', limit: 100, betType }),
   })
 
   const events = useMemo<UiEvent[]>(() => {
@@ -626,11 +634,15 @@ export const useLiveBets = (
     }
     // One card per game: a "<match> - More Markets" event folds into its
     // match, whose page lists those markets too.
-    const all = withoutMoreMarketsDuplicates([...merged.values()])
+    // Also filtered here until the API applies `betType` itself.
+    const all = eventsForBetTab(
+      withoutMoreMarketsDuplicates([...merged.values()]),
+      betType ?? 'all',
+    )
     return category
       ? all.filter((e) => e.category.toLowerCase() === category.toLowerCase())
       : all
-  }, [live.data, crypto.data, wantsCrypto, category])
+  }, [live.data, crypto.data, wantsCrypto, category, betType])
 
   return {
     events,

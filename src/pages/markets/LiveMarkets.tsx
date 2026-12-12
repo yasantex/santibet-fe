@@ -17,6 +17,8 @@ import { marketHref, marketSport } from '../../utils/marketDisplay'
 import { useComboSlip, isSportsMarket } from '../../hooks/useComboSlip'
 import type { UiEvent, UiMarket, UiOutcome } from '../../types/market.types'
 import PageNav from '../../components/globals/PageNav'
+import BetTypeTabs from '../../components/bets/BetTypeTabs'
+import useLobbyBetTab from '../../hooks/useLobbyBetTab'
 
 /** Sports and Crypto are always listed — the two kinds of in-play betting —
  *  plus any other category that currently has live events. */
@@ -61,7 +63,12 @@ type LiveGroup = {
 
 const LiveMarkets = () => {
   const navigate = useNavigate()
-  const { events: allEvents, isLoading, isError } = useLiveBets({ limit: 40 })
+  // vs SantiBet / Exchange / Pool (`?bet=`), sent to the API as `betType`.
+  const { tab: betTab, setTab: setBetTab, betType } = useLobbyBetTab()
+  const { events: allEvents, isLoading, isError } = useLiveBets({
+    limit: 40,
+    betType,
+  })
 
   // Sub-navigation lives in the URL (?category=crypto&sub=Bitcoin,
   // ?category=sports&sub=Football, &interval=300) so it survives refresh and
@@ -226,6 +233,12 @@ const LiveMarkets = () => {
           In-play markets you can trade right now: short-duration crypto and
           live events.
         </p>
+
+        <BetTypeTabs
+          value={betTab}
+          onChange={setBetTab}
+          markets={allEvents.flatMap((e) => e.markets)}
+        />
 
         {/* Chips — the mobile stand-in for the sidebar. */}
         <div className='flex flex-col gap-2 md:hidden'>

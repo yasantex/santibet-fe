@@ -51,3 +51,61 @@ export const BET_KIND_TABS: { value: BetKindTab; label: string }[] = [
 
 export const isBetKindTab = (v: string | null): v is BetKindTab =>
   BET_KIND_TABS.some((t) => t.value === v)
+
+/**
+ * The lobby's bet-type tabs (`betType` on GET /lobby/events and /lobby/live).
+ * Combo isn't here: it's a kind of bet, not something a market offers.
+ */
+export type LobbyBetTab = 'all' | 'house' | 'exchange' | 'pool' | 'fixed_odds'
+
+export const LOBBY_BET_KIND: Record<Exclude<LobbyBetTab, 'all'>, BetKind> = {
+  house: 'HOUSE',
+  exchange: 'EXCHANGE',
+  pool: 'POOL',
+  fixed_odds: 'FIXED_ODDS',
+}
+
+export const LOBBY_BET_TABS: { value: LobbyBetTab; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'house', label: BET_KIND_LABEL.HOUSE },
+  { value: 'exchange', label: BET_KIND_LABEL.EXCHANGE },
+  { value: 'pool', label: BET_KIND_LABEL.POOL },
+  { value: 'fixed_odds', label: BET_KIND_LABEL.FIXED_ODDS },
+]
+
+export const isLobbyBetTab = (v: string | null): v is LobbyBetTab =>
+  LOBBY_BET_TABS.some((t) => t.value === v)
+
+/** The `betType` query param for a tab; none for All. */
+export const lobbyBetParam = (tab: LobbyBetTab) =>
+  tab === 'all' ? undefined : tab
+
+/**
+ * Whether a market takes this kind of bet now. The server filters by
+ * `betType` too; this keeps the page right until it does (and on a stale
+ * page). A market without `betTypes` (older API) can't be judged, so it stays.
+ */
+export const marketTakesBetTab = (
+  market: { betTypes?: BetKind[] },
+  tab: LobbyBetTab,
+) =>
+  tab === 'all' ||
+  !market.betTypes ||
+  market.betTypes.includes(LOBBY_BET_KIND[tab])
+
+/** Events with at least one matching market, each cut to those markets. */
+export const eventsForBetTab = <
+  E extends { markets: M[] },
+  M extends { betTypes?: BetKind[] },
+>(
+  events: E[],
+  tab: LobbyBetTab,
+): E[] =>
+  tab === 'all'
+    ? events
+    : events
+        .map((e) => {
+          const markets = e.markets.filter((m) => marketTakesBetTab(m, tab))
+          return markets.length === e.markets.length ? e : { ...e, markets }
+        })
+        .filter((e) => e.markets.length > 0)

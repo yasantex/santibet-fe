@@ -46,6 +46,9 @@ import { categoryTopics, type CategoryTopic } from '../../utils/constants'
 import type { UiEvent, UiMarket, UiOutcome } from '../../types/market.types'
 import OddsFormatMenu from '../../components/markets/OddsFormatMenu'
 import SportsMatchList from '../../components/markets/SportsMatchList'
+import BetTypeTabs from '../../components/bets/BetTypeTabs'
+import useLobbyBetTab from '../../hooks/useLobbyBetTab'
+import { marketTakesBetTab } from '../../utils/betKind'
 import {
   timeBucketOf,
   timeBucketOptions,
@@ -150,6 +153,9 @@ const CategoryPage = () => {
   // first) so switching between those links while already on /browse works.
   const sortParam = searchParams.get('sort')
   const sort: SortOption = isSortOption(sortParam) ? sortParam : 'trending'
+  // vs SantiBet / Exchange / Pool (`?bet=`): sent to the API as `betType`, and
+  // applied to the loaded markets too until the API filters by it.
+  const { tab: betTab, setTab: setBetTab, betType } = useLobbyBetTab()
   const changeSort = (value: SortOption) => {
     setSearchParams(
       (prev) => {
@@ -264,6 +270,7 @@ const CategoryPage = () => {
     {
       limit: 100,
       sort,
+      betType,
       q: searchQuery || undefined,
       // Filter server-side by category slug (lower-case) so a busy category like
       // Sports paginates within itself instead of over the whole catalogue.
@@ -282,8 +289,10 @@ const CategoryPage = () => {
     () =>
       topLeagueEvents
         .flatMap((e) => e.markets)
-        .filter((m) => m.status !== 'closed' && m.yes),
-    [topLeagueEvents],
+        .filter(
+          (m) => m.status !== 'closed' && m.yes && marketTakesBetTab(m, betTab),
+        ),
+    [topLeagueEvents, betTab],
   )
   // A top league's page needs only its own matches, all loaded already.
   const ownLeagueFeed = !!activeTopLeague && !searchQuery
@@ -297,6 +306,7 @@ const CategoryPage = () => {
     category: 'crypto',
     limit: 100,
     enabled: isCrypto,
+    betType,
   })
   const liveCryptoIds = useMemo(
     () => new Set(isCrypto ? liveCrypto.map((e) => e.id) : []),
@@ -307,15 +317,19 @@ const CategoryPage = () => {
     [isCrypto, liveCrypto],
   )
 
+  // Everything loaded, before the bet-type tab: tells the tabs what's on offer.
+  const feedMarkets = useMemo<UiMarket[]>(
+    () => (data?.pages ?? []).flatMap((p) => p.events).flatMap((e) => e.markets),
+    [data],
+  )
   const allMarkets = useMemo<UiMarket[]>(() => {
-    const markets = (data?.pages ?? [])
-      .flatMap((p) => p.events)
-      .flatMap((e) => e.markets)
-      .filter((m) => !liveCryptoIds.has(m.eventId))
+    const markets = feedMarkets.filter(
+      (m) => !liveCryptoIds.has(m.eventId) && marketTakesBetTab(m, betTab),
+    )
     const open = markets.filter((m) => m.status !== 'closed' && m.yes)
     // Keep the API's order: it puts AI markets first, then applies `sort`.
     return open.length ? open : markets.filter((m) => m.yes)
-  }, [data, liveCryptoIds])
+  }, [feedMarkets, liveCryptoIds, betTab])
 
   // Match on slug (falls back to the name for the raw feed) so admin-created
   // categories whose name differs from their slug ("Real Estate" vs
@@ -821,6 +835,13 @@ const CategoryPage = () => {
             <OddsFormatMenu />
           </div>
         </div>
+
+        <BetTypeTabs
+          className='-mt-2'
+          value={betTab}
+          onChange={setBetTab}
+          markets={[...feedMarkets, ...topLeagueEvents.flatMap((e) => e.markets)]}
+        />
 
         {timeOptions.length > 1 && (
           <div className='hide-scroll-bar -mt-2 flex gap-2 overflow-x-auto'>

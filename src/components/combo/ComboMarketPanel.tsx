@@ -18,7 +18,7 @@ import { formatOdds } from '../../utils/odds'
 /**
  * Right-rail panel on a SPORTS market detail page. Instead of the TradePanel
  * this adds one of this market's outcomes to the bet slip (tap again to remove).
- * The slip itself (auto-opened on the first pick) handles stake and placement:
+ * The slip itself (opened from the bet slip button) handles stake and placement:
  * one pick places a single bet, picks from several games make a combo, and it
  * enforces one market per event.
  */
