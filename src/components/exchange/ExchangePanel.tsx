@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useCookies } from 'react-cookie'
+import { useQueryClient } from '@tanstack/react-query'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDown01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '../globals/Button'
@@ -8,11 +9,22 @@ import ConfirmationModal from '../globals/ConfirmationModal'
 import SuspendedHint from '../globals/SuspendedHint'
 import TeamLogo from '../markets/TeamLogo'
 import ExchangeOrderBook from './ExchangeOrderBook'
+import ExchangeBonusPicker from '../bonus/ExchangeBonusPicker'
+import { useDebounce } from 'use-debounce'
+import { useBonusAwards } from '../../data_layer/bonuses'
+import { BONUS_KEY } from '../../data_layer/queryKeys'
+import {
+  BONUS_NOT_ACTIVE_CODE,
+  bonusReasonText,
+  formatKobo,
+  isBonusErrorCode,
+} from '../../utils/bonus'
 import { ExchangeOrderRow, ExchangePositionRow, FillBar } from './ExchangeRows'
 import { useSantiBetQuery } from '../../data_layer/utils'
 import {
   EXCHANGE_BOOK_POLL_MS,
   useCancelExchangeOrder,
+  useExchangeOrderQuote,
   useExchangeOrders,
   useExchangePositions,
   usePlaceExchangeOrder,
@@ -82,6 +94,9 @@ interface ExchangePanelProps {
   onSelectOutcome: (outcomeId: string) => void
   /** The result a Yes/No market stands for, e.g. "Gamba Osaka". */
   pickLabel?: string
+  /** Bonus credit can be bet here: only two-way share markets with no
+   *  `bookId` (no House or sports Exchange book). Everything else is cash. */
+  bonusAllowed?: boolean
 }
 
 /**
@@ -96,6 +111,7 @@ const ExchangePanel = ({
   selectedOutcomeId,
   onSelectOutcome,
   pickLabel,
+  bonusAllowed = true,
 }: ExchangePanelProps) => {
   const navigate = useNavigate()
   const authNavigate = useAuthNavigate()
@@ -144,6 +160,23 @@ const ExchangePanel = ({
   })
   const cash = spendableBalance(wallet)
 
+  // Bonus credit: a share BUY on a market with no book can be paid with one
+  // bonus. The picker lists ACTIVE bonuses in the order bets use them; the
+  // first is the backend's default. One bonus pays the whole stake plus fee
+  // (no mixing). Outcomes aren't greyed from /bonuses/eligibility yet: it
+  // wrongly refuses every market until a backend fix lands (then a market
+  // that can't take bonus answers BONUS_MARKET_NOT_ELIGIBLE).
+  const queryClient = useQueryClient()
+  const { active: activeBonuses } = useBonusAwards(isSignedIn && bonusAllowed)
+  const bettableBonuses = bonusAllowed
+    ? activeBonuses.filter((b) => b.canBet && !b.kycRequired)
+    : []
+  const [bonusChoice, setBonusChoice] = useState<boolean | null>(null)
+  const [pickedBonusId, setPickedBonusId] = useState<string | null>(null)
+  const pickedBonus =
+    bettableBonuses.find((b) => b.id === pickedBonusId) ?? bettableBonuses[0] ?? null
+  const bonusOn =
+    !!pickedBonus && (bonusChoice ?? bettableBonuses[0]?.rules.defaultUseBonus ?? false)
   const { mutateAsync: placeOrder, isPending } = usePlaceExchangeOrder()
   const { positions } = useExchangePositions(market.id, {
     enabled: isSignedIn,
@@ -186,7 +219,50 @@ const ExchangePanel = ({
     market.outcomes.find((o) => o.id === outcomeId)?.label
 
   const tooSmall = amountNum > 0 && shares < 1
-  const short = isSignedIn && wallet != null && holdMinor > toMinorUnits(cash)
+  const short =
+    !bonusOn && isSignedIn && wallet != null && holdMinor > toMinorUnits(cash)
+
+  // The server's price for this order (backend follow-up PR): fee, charges
+  // and net payout, or for a bonus bet the withdrawable profit. Until it's
+  // live it errors and the slip shows no figure rather than working one out.
+  const quoteBody =
+    isSignedIn && isOpen && outcome && shares > 0
+      ? {
+          marketId: market.id,
+          outcomeId: outcome.outcomeId,
+          quantity: shares,
+          limitPriceMinor: String(limitMinor),
+          useBonus: bonusOn,
+          ...(bonusOn && pickedBonus ? { userBonusId: pickedBonus.id } : {}),
+        }
+      : null
+  const [debouncedQuoteBody] = useDebounce(quoteBody, 400)
+  const { data: quoteData, isPlaceholderData } = useExchangeOrderQuote(debouncedQuoteBody)
+  const quote =
+    quoteData &&
+    !isPlaceholderData &&
+    JSON.stringify(quoteBody) === JSON.stringify(debouncedQuoteBody)
+      ? quoteData
+      : null
+
+  // Why the picked bonus can't pay for this bet, if it can't. Limits apply to
+  // the stake (shares × price); the balance has to cover stake plus fee.
+  const bonusRuleMin = Number(pickedBonus?.rules.minStakeKobo ?? 0)
+  const bonusRuleMax = Number(pickedBonus?.rules.maxStakeKobo ?? 0)
+  const bonusNeedMinor = quote ? Number(quote.totalMinor) : holdMinor
+  const bonusBlocked = !bonusOn
+    ? null
+    : quote?.bonus && !quote.bonus.eligible
+      ? (bonusReasonText(quote.bonus.code, quote.bonus.reason) ??
+        'This bet can’t use bonus credit.')
+      : bonusNeedMinor > Number(pickedBonus?.balanceKobo ?? 0)
+        ? `Not enough bonus credit for this stake${quote ? ' and its fee' : ''}. Bonus and cash can’t be mixed in one bet.`
+        : shares > 0 && bonusRuleMin > 0 && holdMinor < bonusRuleMin
+          ? `The smallest bonus bet is ${formatKobo(bonusRuleMin)}.`
+          : bonusRuleMax > 0 && holdMinor > bonusRuleMax
+            ? `The largest bonus bet is ${formatKobo(bonusRuleMax)}.`
+            : null
+
   const blocked = !isOpen
     ? 'Trading closed'
     : !outcome
@@ -195,7 +271,9 @@ const ExchangePanel = ({
         ? 'Enter an amount'
         : tooSmall
           ? `Min ${formatShareMinor(limitMinor)} for 1 share`
-          : null
+          : bonusBlocked
+            ? 'Can’t use bonus here'
+            : null
 
   const submit = async () => {
     if (!isSignedIn) {
@@ -218,6 +296,10 @@ const ExchangePanel = ({
         limitPriceMinor: String(limitMinor),
         timeInForce,
         clientOrderId: pendingKey.current,
+        // Always explicit, so the server never falls back to a bonus default
+        // the slip didn't show.
+        useBonus: bonusOn,
+        ...(bonusOn && pickedBonus ? { userBonusId: pickedBonus.id } : {}),
       })
       pendingKey.current = null
       setLastOrder(order)
@@ -237,7 +319,13 @@ const ExchangePanel = ({
       // retry can't fill twice.
       if (code) pendingKey.current = null
       setNeedsKyc(code === 'KYC_REQUIRED')
-      setError(message)
+      if (code === BONUS_NOT_ACTIVE_CODE) {
+        // The picked bonus ended (or isn't the player's): reload the list
+        // and fall back to the default.
+        setPickedBonusId(null)
+        void queryClient.invalidateQueries({ queryKey: BONUS_KEY })
+      }
+      setError(isBonusErrorCode(code) ? (bonusReasonText(code, message) ?? message) : message)
     }
   }
 
@@ -423,7 +511,9 @@ const ExchangePanel = ({
                 Stake
                 {isSignedIn && (
                   <span className='block text-[11px] font-normal text-neutral-10'>
-                    Available {formatCurrency(cash)}
+                    {bonusOn && pickedBonus
+                      ? `Bonus ${formatKobo(pickedBonus.balanceKobo)}`
+                      : `Available ${formatCurrency(cash)}`}
                   </span>
                 )}
               </span>
@@ -451,22 +541,36 @@ const ExchangePanel = ({
                 <button
                   key={v}
                   type='button'
+                  // Adds to the stake, as on the other slips.
                   onClick={() => {
                     setError(null)
-                    setAmount(String(v))
+                    setAmount(String(amountNum + v))
                   }}
-                  className={`rounded-lg py-1.5 text-xs font-semibold transition-colors ${
-                    amountNum === v
-                      ? 'bg-brand-green text-black dark:text-text-black!'
-                      : 'bg-white text-neutral-10 hover:text-black'
-                  }`}
+                  className='rounded-lg bg-white py-1.5 text-xs font-semibold text-neutral-10 transition-colors hover:text-black'
                 >
-                  {NAIRA}
+                  +{NAIRA}
                   {v.toLocaleString()}
                 </button>
               ))}
             </div>
           </div>
+
+          {isSignedIn && (
+            <ExchangeBonusPicker
+              bonuses={bettableBonuses}
+              on={bonusOn}
+              onToggle={(on) => {
+                setError(null)
+                setBonusChoice(on)
+              }}
+              pickedId={pickedBonus?.id ?? null}
+              onPick={(id) => {
+                setError(null)
+                setPickedBonusId(id)
+              }}
+              disabledReason={bonusBlocked}
+            />
+          )}
 
           {/* If it doesn't all match */}
           <div className='grid grid-cols-2 gap-1 rounded-lg bg-white p-1'>
@@ -507,24 +611,79 @@ const ExchangePanel = ({
                 }
               />
             )}
-            <Line
-              label='Purchase fee'
-              value='Added on top'
-              hint='The exact fee shows on your order.'
-            />
+            {quote ? (
+              <>
+                <Line label='Purchase fee' value={formatMinor(quote.feeMinor)} />
+                {quote.charges.map((c) => (
+                  <Line
+                    key={c.code}
+                    label={c.label}
+                    value={`− ${formatMinor(c.amountMinor)}`}
+                    hint={`${c.rateBps / 100}% of profit, if it wins`}
+                  />
+                ))}
+              </>
+            ) : (
+              <Line
+                label='Purchase fee'
+                value='Added on top'
+                hint='The exact fee shows on your order.'
+              />
+            )}
             <div className='mt-1 flex flex-col gap-1 border-t border-border/60 pt-2'>
-              <Line
-                label='Potential payout'
-                value={shares > 0 ? formatMinor(payoutMinor) : '-'}
-                hint='If it wins, before commission on profit.'
-                big
-              />
-              <Line
-                label='Potential profit'
-                value={shares > 0 ? formatMinor(payoutMinor - costMinor) : '-'}
-                tone='text-success'
-                big
-              />
+              {bonusOn && pickedBonus ? (
+                // A bonus win pays the profit only, as withdrawable cash; the
+                // bonus stake is used up either way. The figure comes from
+                // the server only: never worked out here.
+                <>
+                  <Line
+                    label='Paid with'
+                    value={pickedBonus.display?.title || pickedBonus.title}
+                  />
+                  <Line
+                    label='Withdrawable profit if it wins'
+                    value={quote ? formatMinor(quote.netPayoutMinor) : '-'}
+                    hint={
+                      quote
+                        ? 'After charges. Paid as cash you can withdraw.'
+                        : 'Shown here once your bet is priced.'
+                    }
+                    tone='text-success'
+                    big
+                  />
+                </>
+              ) : (
+                <>
+                  <Line
+                    label='Potential payout'
+                    value={
+                      quote
+                        ? formatMinor(quote.netPayoutMinor)
+                        : shares > 0
+                          ? formatMinor(payoutMinor)
+                          : '-'
+                    }
+                    hint={
+                      quote
+                        ? 'If it wins, after charges.'
+                        : 'If it wins, before commission on profit.'
+                    }
+                    big
+                  />
+                  <Line
+                    label='Potential profit'
+                    value={
+                      quote
+                        ? formatMinor(Number(quote.netPayoutMinor) - Number(quote.totalMinor))
+                        : shares > 0
+                          ? formatMinor(payoutMinor - costMinor)
+                          : '-'
+                    }
+                    tone='text-success'
+                    big
+                  />
+                </>
+              )}
             </div>
           </div>
 
@@ -557,7 +716,7 @@ const ExchangePanel = ({
                   ? 'Sign in to bet'
                   : short
                     ? 'Add funds'
-                    : (blocked ?? 'Place Bet (Exchange)')
+                    : (blocked ?? (bonusOn ? 'Place Bet with bonus' : 'Place Bet (Exchange)'))
             }
             variation='primary'
             size='large'

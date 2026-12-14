@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { AlertCircleIcon, GiftIcon } from '@hugeicons/core-free-icons'
+import { GiftIcon } from '@hugeicons/core-free-icons'
 import type { BonusOffer } from '../../types/bonus.types'
 import { formatKobo, koboToNumber } from '../../utils/bonus'
 import { toMinorUnits } from '../../utils/functions'
@@ -18,8 +18,8 @@ interface DepositBonusOfferProps {
 
 /**
  * First-deposit bonus on the deposit screen: a pre-ticked, always-visible
- * tickbox, plus the forfeit warning whenever a new-member bonus is live (any
- * deposit ends it, ticked or not).
+ * tickbox. A deposit no longer ends a live bonus (backend #457), so there is
+ * no forfeit warning: `offer.forfeitWarning` is always null.
  */
 const DepositBonusOffer = ({
   offer,
@@ -29,7 +29,7 @@ const DepositBonusOffer = ({
   informational = false,
   onNavigate,
 }: DepositBonusOfferProps) => {
-  if (!offer) return null
+  if (!offer?.show) return null
 
   const minKobo = koboToNumber(offer.minDepositKobo)
   const maxKobo = koboToNumber(offer.maxBonusKobo)
@@ -119,18 +119,6 @@ const DepositBonusOffer = ({
         </div>
       )}
 
-      {offer.forfeitWarning && (
-        <div className='flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2.5'>
-          <HugeiconsIcon
-            icon={AlertCircleIcon}
-            size={16}
-            className='mt-0.5 shrink-0 text-warning'
-          />
-          <p className='text-xs font-medium text-black'>
-            {offer.forfeitWarning}
-          </p>
-        </div>
-      )}
     </div>
   )
 }

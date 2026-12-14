@@ -10,6 +10,7 @@ import {
 import { Button } from '../globals/Button'
 import type { CurrentBonus } from '../../types/bonus.types'
 import {
+  EXCHANGE_MARKETS_PATH,
   bonusGoalCopy,
   bonusStatusMeta,
   formatKobo,
@@ -185,7 +186,7 @@ const BonusCard = ({ bonus, compact = false }: BonusCardProps) => {
       {!compact && isPlaythrough && !bonus.kycRequired && (
         <p className='text-xs text-neutral-10'>
           Turn on <span className='font-semibold text-black'>Use bonus</span>{' '}
-          on the bet slip to stake this credit.
+          on an Exchange bet slip to stake this credit.
         </p>
       )}
 
@@ -202,11 +203,11 @@ const BonusCard = ({ bonus, compact = false }: BonusCardProps) => {
           !bonus.kycRequired && (
             <Button
               type='button'
-              text='Find a market'
+              text='Find an Exchange market'
               variation='primary'
               size='medium'
               className='w-fit!'
-              onClick={() => navigate('/browse')}
+              onClick={() => navigate(EXCHANGE_MARKETS_PATH)}
             />
           )
         )}

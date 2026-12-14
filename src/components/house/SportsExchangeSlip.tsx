@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { useDebounce } from 'use-debounce'
 import { useNavigate } from 'react-router'
 import { useCookies } from 'react-cookie'
 import { Button } from '../globals/Button'
@@ -13,6 +14,7 @@ import {
   useCancelSportsExchangeOrder,
   usePlaceSportsExchangeOrder,
   useSportsExchangeOrders,
+  useSportsExchangeQuote,
 } from '../../data_layer/house'
 import useAuthNavigate from '../../hooks/useAuthNavigate'
 import useAccountSuspended from '../../hooks/useAccountSuspended'
@@ -39,6 +41,9 @@ interface SportsExchangeSlipProps {
   side: BackLay
   onSelect: (outcomeId: string, side: BackLay) => void
 }
+
+/** Quote refusals worth showing under the stake (the slip checks the rest). */
+const QUOTE_CODES = new Set(['ODDS_INVALID', 'ODDS_OUT_OF_RANGE', 'STAKE_TOO_SMALL', 'STAKE_INVALID'])
 
 /** Odds to start from: the best on offer for that side, else the reference. */
 const startOdds = (book: MarketBookView, outcomeId: string | undefined, side: BackLay) => {
@@ -118,6 +123,50 @@ const SportsExchangeSlip = ({
   const winAmount = back ? stake * (odds - 1) : stake
   const short = isSignedIn && wallet != null && liability > cash
   const oddsValid = odds > 1 && odds <= 100
+
+  // The server's price for what's on the slip: charges (an Exchange
+  // commission line too, when its rate is above 0) and the net payout, shown
+  // before the player confirms. Debounced so typing doesn't quote per key.
+  const quoteBody =
+    isSignedIn && open && outcome && oddsValid && stake > 0
+      ? {
+          bookId: book.bookId,
+          outcomeId: outcome.outcomeId,
+          side,
+          odds: odds.toFixed(2),
+          stake: String(toMinorUnits(stake)),
+        }
+      : null
+  const [debouncedBody] = useDebounce(quoteBody, 400)
+  const {
+    data: quoteData,
+    error: quoteError,
+    isPlaceholderData,
+  } = useSportsExchangeQuote(debouncedBody)
+  // Only trust a quote priced for exactly what's on screen.
+  const current = JSON.stringify(quoteBody) === JSON.stringify(debouncedBody)
+  const quote =
+    current &&
+    !isPlaceholderData &&
+    quoteData &&
+    quoteBody &&
+    quoteData.side === side &&
+    quoteData.stakeMinor === quoteBody.stake &&
+    Number(quoteData.odds) === Number(quoteBody.odds)
+      ? quoteData
+      : null
+  // The quote's own refusal (odds or stake), for the stake on screen.
+  const quoteRefusal = (() => {
+    if (!current || !quoteError) return null
+    const e = betError(quoteError, '')
+    return e.code && QUOTE_CODES.has(e.code) ? e.message : null
+  })()
+  const quotedLiability = quote?.liabilityMinor != null ? Number(quote.liabilityMinor) : null
+  const quotedProfitMinor = quote
+    ? Number(quote.netPayoutMinor) -
+      (back ? Number(quote.stakeMinor) : (quotedLiability ?? toMinorUnits(liability)))
+    : null
+
   const blocked = !open
     ? suspensionText(refusedReason !== undefined ? refusedReason : book.suspensionReason)
     : !oddsValid
@@ -341,27 +390,61 @@ const SportsExchangeSlip = ({
             {!back && (
               <Line
                 label='Your liability'
-                value={stake > 0 && oddsValid ? formatCurrency(liability) : '-'}
+                value={
+                  quotedLiability != null
+                    ? formatMinor(quotedLiability)
+                    : stake > 0 && oddsValid
+                      ? formatCurrency(liability)
+                      : '-'
+                }
                 hint='Held now. You lose this if it happens.'
               />
             )}
-            <Line
-              label='Charges'
-              value='On profit only'
-              hint='Itemised on each matched part of your bet.'
-            />
+            {quote ? (
+              <>
+                <Line label='Payout before charges' value={formatMinor(quote.grossPayoutMinor)} />
+                {quote.charges.map((c) => (
+                  <Line
+                    key={c.code}
+                    label={c.label}
+                    value={`− ${formatMinor(c.amountMinor)}`}
+                    hint={`${c.rateBps / 100}% of profit`}
+                  />
+                ))}
+              </>
+            ) : (
+              <Line
+                label='Charges'
+                value='On profit only'
+                hint='Shown here once your bet is priced.'
+              />
+            )}
             <div className='mt-1 flex flex-col gap-1 border-t border-border/60 pt-2'>
               <Line
                 label='Potential payout'
                 value={
-                  stake > 0 && oddsValid ? formatCurrency(liability + winAmount) : '-'
+                  quote
+                    ? formatMinor(quote.netPayoutMinor)
+                    : stake > 0 && oddsValid
+                      ? formatCurrency(liability + winAmount)
+                      : '-'
                 }
-                hint={`If it ${back ? 'happens' : 'doesn’t happen'}, before charges.`}
+                hint={
+                  quote
+                    ? `If it ${back ? 'happens' : 'doesn’t happen'}, after charges · net odds ${Number(quote.netOdds).toFixed(2)}`
+                    : `If it ${back ? 'happens' : 'doesn’t happen'}, before charges.`
+                }
                 big
               />
               <Line
                 label='Potential profit'
-                value={stake > 0 && oddsValid ? formatCurrency(winAmount) : '-'}
+                value={
+                  quotedProfitMinor != null
+                    ? formatMinor(quotedProfitMinor)
+                    : stake > 0 && oddsValid
+                      ? formatCurrency(winAmount)
+                      : '-'
+                }
                 tone='text-success'
                 big
               />
@@ -369,6 +452,7 @@ const SportsExchangeSlip = ({
           </div>
 
           {short && <Notice>Not enough funds for this {back ? 'stake' : 'liability'}.</Notice>}
+          {quoteRefusal && !error && <Notice tone='error'>{quoteRefusal}</Notice>}
           {error && (
             <Notice tone='error'>
               {error.message}

@@ -1,3 +1,5 @@
+import type { Charge } from './house.types'
+
 // ── Exchange (GET/POST /api/exchange/*) ──────────────────────────────
 //
 // Customers trade shares with each other; SantiBet never takes the other
@@ -164,6 +166,9 @@ export interface PlaceExchangeOrderPayload {
   limitPriceMinor: string
   timeInForce?: ExchangeTimeInForce
   useBonus?: boolean
+  /** BUY only: pay with this bonus (from `GET /bonuses/awards`). Left out,
+   *  the backend uses the earliest-expiring bonus that can bet. */
+  userBonusId?: string
   clientOrderId?: string
 }
 
@@ -191,6 +196,13 @@ export interface ExchangePosition {
   result: 'WON' | 'LOST' | 'VOID' | null
   payoutMinor: string | null
   winningsCommissionMinor: string | null
+  /** What reaches the wallet if this wins, after every charge. Exactly what
+   *  settlement pays: show it as "To win" rather than working it out. */
+  netIfWonMinor?: string
+  /** The Exchange commission part of `netIfWonMinor`'s deductions. */
+  exchangeCommissionIfWonMinor?: string
+  /** Exchange commission actually taken, once settled. Null while open. */
+  exchangeCommissionMinor?: string | null
   settledAt: string | null
 }
 
@@ -219,11 +231,54 @@ export interface ExchangeCashOutQuote {
   grossMinor: string
   sellFeeMinor: string
   commissionMinor: string
+  /** Exchange commission on profit; already taken off `netMinor`. */
+  exchangeCommissionMinor?: string
   taxMinor: string
   netMinor: string
   minPriceMinor: string | null
   averagePriceMinor: string | null
   levels: ExchangeLevel[]
+}
+
+/**
+ * `POST /exchange/orders/quote` (backend follow-up PR, not merged yet):
+ * prices a share BUY, cash or bonus. Places nothing; doesn't check the cash
+ * balance. `useBonus` / `userBonusId` work exactly as on the order.
+ */
+export interface ExchangeOrderQuotePayload {
+  marketId: string
+  outcomeId: string
+  quantity: number
+  limitPriceMinor: string
+  useBonus?: boolean
+  userBonusId?: string
+}
+
+export interface ExchangeOrderQuote {
+  marketId: string
+  outcomeId: string
+  quantity: number
+  limitPriceMinor: string
+  funding: ExchangeFunding
+  /** Null when cash would pay. If `eligible` is false, show `reason`: the
+   *  order would be refused with `code`. */
+  bonus: {
+    userBonusId: string
+    title: string
+    eligible: boolean
+    code: string | null
+    reason: string | null
+  } | null
+  stakeMinor: string
+  feeMinor: string
+  /** Stake plus purchase fee: what a bonus has to cover. */
+  totalMinor: string
+  grossPayoutMinor: string
+  exchangeCommissionBps: number
+  charges: Charge[]
+  /** What reaches the withdrawable wallet on a win. Cash: stake plus profit.
+   *  Bonus: the profit only (the bonus stake is used up). */
+  netPayoutMinor: string
 }
 
 export interface ExchangeCashOutPayload {
