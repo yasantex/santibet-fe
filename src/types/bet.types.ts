@@ -94,7 +94,7 @@ export interface PlaceBetPayload {
    *  `PRICE_MOVED`. Ignored on pool markets. */
   maxPrice?: number
   clientOrderId?: string
-  /** Stake bonus credit instead of cash. Market bets only. */
+  /** House bets are cash only: the app always sends `false`. */
   useBonus?: boolean
 }
 

@@ -4,9 +4,10 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { GiftIcon } from '@hugeicons/core-free-icons'
 import ModalComponent from '../globals/ModalComponent'
 import { Button } from '../globals/Button'
-import { useCurrentBonus } from '../../data_layer/bonuses'
+import { useBonusAwards } from '../../data_layer/bonuses'
 import { useAppSelector } from '../../utils/hooks'
 import {
+  EXCHANGE_MARKETS_PATH,
   bonusGoalCopy,
   formatKobo,
   hasSeenBonus,
@@ -17,23 +18,26 @@ import { KYC_PATH } from '../../utils/authRedirect'
 /**
  * "Bonus added" — shown the first time this browser sees a live bonus id:
  * the ₦1,010 on first sign-in, or the deposit bonus once a first deposit
- * lands. Nothing to call; the grant already happened server-side.
+ * lands. A player can hold several, so this looks at every live bonus (not
+ * just the default one), one at a time. Nothing to call; the grant already
+ * happened server-side.
  */
 const BonusGrantedModal = () => {
   const navigate = useNavigate()
   const signedIn = useAppSelector((state) => !!state.user.user)
-  const { bonus } = useCurrentBonus(signedIn)
+  const { awards } = useBonusAwards(signedIn)
   // Mirrors localStorage so closing re-renders without waiting on storage.
-  const [dismissedId, setDismissedId] = useState<string | null>(null)
+  const [dismissed, setDismissed] = useState<string[]>([])
+  const bonus =
+    awards.find((b) => !dismissed.includes(b.id) && !hasSeenBonus(b.id)) ?? null
 
-  const open =
-    signedIn && !!bonus && bonus.id !== dismissedId && !hasSeenBonus(bonus.id)
+  const open = signedIn && !!bonus
 
   if (!bonus) return null
 
   const close = () => {
     markBonusSeen(bonus.id)
-    setDismissedId(bonus.id)
+    setDismissed((ids) => [...ids, bonus.id])
   }
 
   const go = (path: string) => {
@@ -78,7 +82,7 @@ const BonusGrantedModal = () => {
             variation='primary'
             size='large'
             className='w-full!'
-            onClick={() => go(bonus.kycRequired ? KYC_PATH : '/browse')}
+            onClick={() => go(bonus.kycRequired ? KYC_PATH : EXCHANGE_MARKETS_PATH)}
           />
           <Button
             type='button'

@@ -1,4 +1,9 @@
-import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+  useMutation,
+} from '@tanstack/react-query'
 import { useCookies } from 'react-cookie'
 import {
   apiClient,
@@ -19,6 +24,8 @@ import type {
   ExchangeMarketListResponse,
   ExchangeOrder,
   ExchangeOrderListResponse,
+  ExchangeOrderQuote,
+  ExchangeOrderQuotePayload,
   ExchangePositionListResponse,
   PlaceExchangeOrderPayload,
 } from '../types/exchange.types'
@@ -138,6 +145,32 @@ export const useExchangePositions = (
     queryOptions: { refetchInterval: refetchMs ?? false },
   })
   return { ...query, positions: query.data?.data ?? [] }
+}
+
+/**
+ * Price a share BUY before it's placed (`POST /exchange/orders/quote`):
+ * charges, purchase fee, and the net payout (for a bonus bet, the
+ * withdrawable profit). Backend follow-up PR: until it's live this errors,
+ * and callers show no figure rather than working one out. Pass null until
+ * there's something to price; the last quote stays on screen while the next
+ * loads (check `isPlaceholderData`).
+ */
+export const useExchangeOrderQuote = (body: ExchangeOrderQuotePayload | null) => {
+  const [cookies] = useCookies(['token'])
+  const token = cookies?.token as string | undefined
+  return useQuery<ExchangeOrderQuote>({
+    queryKey: ['exchange-order-quote', body],
+    enabled: !!token && body != null,
+    queryFn: async () =>
+      (
+        await apiClient.post<ExchangeOrderQuote>('/exchange/orders/quote', body, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      ).data,
+    placeholderData: keepPreviousData,
+    staleTime: 10_000,
+    retry: false,
+  })
 }
 
 /** Place a BUY (or a SELL at a chosen price). */

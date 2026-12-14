@@ -52,7 +52,12 @@ export interface BonusDisplay {
   termsUrl?: string | null
 }
 
-/** The live bonus — a user holds at most one (ACTIVE or PENDING_KYC). */
+/**
+ * One live bonus. A player can hold several at once (e.g. the ₦1,010 sign-up
+ * bonus plus the first-deposit bonus), each with its own balance, expiry and
+ * terms. `GET /bonuses/current` returns the one a bet uses by default;
+ * `GET /bonuses/awards` returns them all, in the same shape.
+ */
 export interface CurrentBonus {
   id: string
   promotionId: string
@@ -81,6 +86,19 @@ export interface CurrentBonus {
 
 export interface CurrentBonusResponse {
   bonus: CurrentBonus | null
+}
+
+/** `GET /bonuses/awards`: every live bonus, in the order bets use them
+ *  (earliest expiry first, then oldest). */
+export interface BonusAwardsResponse {
+  data: CurrentBonus[]
+  totals: {
+    /** "Total bonus credit". Matches `bonus` on `GET /wallet`. */
+    balanceKobo: string
+    lockedWinningsKobo: string
+    /** Staked in open bonus bets. */
+    reservedKobo: string
+  }
 }
 
 export interface BonusSummary {
@@ -121,7 +139,7 @@ export interface BonusOffer {
   expiryDays: number | null
   kycRequired: boolean
   termsUrl: string | null
-  /** Shown whenever set — any deposit ends a live new-member bonus. */
+  /** Always null since backend #457: a deposit no longer ends a bonus. */
   forfeitWarning: string | null
 }
 

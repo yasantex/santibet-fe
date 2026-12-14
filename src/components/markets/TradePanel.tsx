@@ -120,6 +120,8 @@ const TradePanel = ({
         market={market}
         exchange={legacyExchange}
         pickLabel={pick?.label}
+        // Bonus only on share markets with no bookId.
+        bonusAllowed={!house && !sportsExchange}
         selectedOutcomeId={outcome?.id}
         onSelectOutcome={selectById}
       />

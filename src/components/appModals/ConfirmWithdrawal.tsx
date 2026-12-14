@@ -128,13 +128,17 @@ const ConfirmWithdrawal = ({
                   {withdrawal.currency} {toMajorUnits(withdrawal.amount).toLocaleString('en-NG')}
                 </span>
               </div>
-              <div className='flex justify-between gap-4 font-medium text-sm text-black'>
-                <p>Fee</p>
-                <span>
-                  {withdrawal.currency} {toMajorUnits(withdrawal.fee).toLocaleString('en-NG')}
-                </span>
-              </div>
-              {withdrawal.totalDebit != null && (
+              {/* Withdrawals are free now; only one requested before that
+                  carries the fee it was quoted. */}
+              {Number(withdrawal.fee) > 0 && (
+                <div className='flex justify-between gap-4 font-medium text-sm text-black'>
+                  <p>Fee</p>
+                  <span>
+                    {withdrawal.currency} {toMajorUnits(withdrawal.fee).toLocaleString('en-NG')}
+                  </span>
+                </div>
+              )}
+              {Number(withdrawal.fee) > 0 && withdrawal.totalDebit != null && (
                 <div className='flex justify-between gap-4 font-semibold text-sm text-black'>
                   <p>Total debited</p>
                   <span>

@@ -113,14 +113,11 @@ export const StakeField = ({
           <button
             key={v}
             type='button'
-            onClick={() => onChange(String(v))}
-            className={`rounded-lg py-1.5 text-xs font-semibold transition-colors ${
-              n === v
-                ? 'bg-brand-green text-black dark:text-text-black!'
-                : 'bg-white text-neutral-10 hover:text-black'
-            }`}
+            // Adds to the stake, as on the other slips.
+            onClick={() => onChange(String(n + v))}
+            className='rounded-lg bg-white py-1.5 text-xs font-semibold text-neutral-10 transition-colors hover:text-black'
           >
-            {NAIRA}
+            +{NAIRA}
             {v.toLocaleString()}
           </button>
         ))}

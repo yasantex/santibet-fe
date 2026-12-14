@@ -117,12 +117,49 @@ export const BONUS_ONE_SIDE_COPY =
 /** API code for backing both sides of a market while a bonus is live. */
 export const BONUS_OPPOSITE_SIDE_CODE = 'BONUS_OPPOSITE_SIDE'
 
+/**
+ * Where bonus credit works: only share BUYs on two-way Polymarket markets
+ * with no `bookId`. House bets and every book bet are cash only.
+ * Wording pending Product approval (Timi's suggestion, 14 Dec).
+ */
+export const BONUS_EXCHANGE_ONLY_COPY =
+  'Bonus credit can only be used on selected Exchange markets.'
+
+/** What happens to a bonus stake that never becomes a bet. Pending Product. */
+export const BONUS_REFUND_COPY =
+  'If a bet is cancelled, unmatched or voided, the stake goes back to your bonus, as long as the bonus is still active.'
+
+/** The bonus doesn't cover stake plus purchase fee. */
+export const BONUS_INSUFFICIENT_BALANCE_CODE = 'BONUS_INSUFFICIENT_BALANCE'
+
+/** This market can't take bonus (after the eligibility fix). */
+export const BONUS_MARKET_NOT_ELIGIBLE_CODE = 'BONUS_MARKET_NOT_ELIGIBLE'
+
+/** The picked bonus isn't the player's, or isn't live any more. */
+export const BONUS_NOT_ACTIVE_CODE = 'BONUS_NOT_ACTIVE'
+
+/** How an Exchange bonus bet pays. Shown on the slip before confirming. */
+export const EXCHANGE_BONUS_WIN_COPY =
+  'If it wins, the profit after charges is paid as withdrawable cash. The bonus stake is used up, win or lose.'
+
+/** The lobby filtered to Exchange markets, where bonus credit can be bet. */
+export const EXCHANGE_MARKETS_PATH = '/?bet=exchange'
+
 /** Player text for a bonus refusal: approved wording where we have it,
  *  otherwise the server's reason. */
 export const bonusReasonText = (
   code: string | null | undefined,
   reason: string | null | undefined,
-) => (code === BONUS_OPPOSITE_SIDE_CODE ? BONUS_ONE_SIDE_COPY : reason)
+) =>
+  code === BONUS_OPPOSITE_SIDE_CODE
+    ? BONUS_ONE_SIDE_COPY
+    : code === BONUS_MARKET_NOT_ELIGIBLE_CODE
+      ? `This market can’t use bonus credit. ${BONUS_EXCHANGE_ONLY_COPY}`
+      : code === BONUS_INSUFFICIENT_BALANCE_CODE
+        ? 'Not enough bonus credit for this stake and its purchase fee.'
+        : code === BONUS_NOT_ACTIVE_CODE
+          ? 'That bonus can’t be used any more. Pick another or bet with cash.'
+          : reason
 
 /** How a win on this bonus is paid, by where the bonus credits wins. */
 export const bonusWinningsCopy = (creditsTo: 'BONUS_BALANCE' | 'LOCKED_WINNINGS') =>
@@ -147,6 +184,9 @@ export const bonusGoalCopy = (bonus: CurrentBonus) => {
 export const bonusRuleLines = (bonus: CurrentBonus) => {
   const { rules } = bonus
   const lines = [
+    BONUS_EXCHANGE_ONLY_COPY,
+    EXCHANGE_BONUS_WIN_COPY,
+    BONUS_REFUND_COPY,
     `Bets need a chance between ${Math.round(rules.minPrice * 100)}% and ${Math.round(rules.maxPrice * 100)}%.`,
     `The market must close at least ${
       rules.minMinutesToClose >= 60 && rules.minMinutesToClose % 60 === 0
@@ -157,10 +197,9 @@ export const bonusRuleLines = (bonus: CurrentBonus) => {
       ? 'Live markets are allowed.'
       : "Live (in-play) markets can't use bonus.",
     BONUS_ONE_SIDE_COPY,
-    'Bonus bets are placed at the current price and can’t be cashed out.',
-    bonusWinningsCopy(
-      bonus.payoutMode === 'PROFIT_LOCKED' ? 'LOCKED_WINNINGS' : 'BONUS_BALANCE',
-    ),
+    // House bets are cash only, so the House payout line is left out; the
+    // Exchange one is above.
+    'Bonus bets can’t be cashed out.',
     COMBO_CASH_ONLY_COPY,
   ]
   if (rules.minStakeKobo) {

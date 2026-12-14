@@ -34,8 +34,8 @@ import SuspendedHint from '../../components/globals/SuspendedHint'
 import useAccountSuspended from '../../hooks/useAccountSuspended'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import BonusCard from '../../components/bonus/BonusCard'
-import { useCurrentBonus } from '../../data_layer/bonuses'
+import BonusBreakdown from '../../components/bonus/BonusBreakdown'
+import { useBonusAwards } from '../../data_layer/bonuses'
 import { formatKobo, koboToNumber } from '../../utils/bonus'
 import { WALLET_LABELS } from '../../utils/walletLabels'
 
@@ -109,9 +109,10 @@ const AccountWallet = () => {
   const { data: wallet, isLoading } = useSantiBetQuery<WalletBalance>({
     path: '/wallet',
   })
-  // Bonus credit is shown apart from cash and never added to `total`.
-  const { bonus } = useCurrentBonus()
-  const bonusBalance = koboToNumber(wallet?.bonus)
+  // Bonus credit is shown apart from cash and never added to `total`. A
+  // player can hold several bonuses; each is listed with its own balance.
+  const { awards, totals } = useBonusAwards()
+  const bonusBalance = koboToNumber(totals?.balanceKobo ?? wallet?.bonus)
   const bonusLocked = koboToNumber(wallet?.bonusLocked)
 
   const {
@@ -194,13 +195,24 @@ const AccountWallet = () => {
                     )
                   : '••••••'}
               </span>
-              {/* Not all of the balance can be cashed out: only winnings. */}
-              <span className='-mt-1 text-xs text-neutral-10'>
-                {visible
-                  ? formatCurrency(withdrawableBalance(wallet), wallet?.currency)
-                  : '••••••'}{' '}
-                {WALLET_LABELS.withdrawable}
-              </span>
+              {/* Three separate figures: cash (above), withdrawable cash and
+                  total bonus credit. Bonus is never added to cash. */}
+              <div className='-mt-1 flex flex-wrap gap-x-6 gap-y-1 text-xs text-neutral-10'>
+                <span>
+                  Withdrawable cash{' '}
+                  <span className='font-semibold text-black'>
+                    {visible
+                      ? formatCurrency(withdrawableBalance(wallet), wallet?.currency)
+                      : '••••••'}
+                  </span>
+                </span>
+                <span>
+                  Total bonus credit{' '}
+                  <span className='font-semibold text-black'>
+                    {visible ? formatKobo(bonusBalance) : '••••••'}
+                  </span>
+                </span>
+              </div>
 
               <div className='flex flex-row items-center gap-2.5'>
                 <Button
@@ -226,9 +238,9 @@ const AccountWallet = () => {
             </div>
           )}
 
-          {bonus ? (
+          {awards.length > 0 ? (
             <div className='border-b border-border/40 p-4'>
-              <BonusCard bonus={bonus} compact />
+              <BonusBreakdown awards={awards} totalKobo={bonusBalance} />
             </div>
           ) : (
             (bonusBalance > 0 || bonusLocked > 0) && (
