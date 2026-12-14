@@ -4,8 +4,9 @@ import { apiClient } from './utils'
 import type { WithdrawalChargesQuote } from '../types/wallet.types'
 
 /**
- * The fee and total debit for a withdrawal of `amountKobo` (`POST
- * /wallet/withdrawal-quote`). Read-only: no balance check, no reservation.
+ * The server's view of a withdrawal of `amountKobo` (`POST
+ * /wallet/withdrawal-quote`): its minimum and the most that can be asked for
+ * (`maxAmount`). No fee any more. Read-only: no balance check, no reservation.
  * The endpoint allows 60 calls per 15 minutes, so callers debounce the amount
  * and this never polls. Pass null until there's an amount worth pricing.
  */

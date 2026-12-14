@@ -239,6 +239,37 @@ export interface SportsExchangeOrderPayload {
   timeInForce?: 'GTC' | 'IOC' | 'FOK'
 }
 
+/** `POST /bets/exchange/quote`: prices a back/lay order. Places nothing. */
+export interface SportsExchangeQuotePayload {
+  bookId: string
+  outcomeId: string
+  side: BackLay
+  odds: string
+  /** Kobo. */
+  stake: string
+}
+
+/**
+ * What a back/lay order pays if it wins, after every charge. When the
+ * Exchange commission rate is above 0, `charges` carries an
+ * `EXCHANGE_COMMISSION` line (on profit only); show it like the others.
+ */
+export interface SportsExchangeQuote {
+  side: BackLay
+  odds: string
+  shares: number
+  stakeMinor: string
+  /** LAY only. */
+  liabilityMinor: string | null
+  exchangeCommissionBps: number
+  grossPayoutMinor: string
+  charges: Charge[]
+  /** What a win credits, after every charge. Show before the player confirms. */
+  netPayoutMinor: string
+  /** Display only. */
+  netOdds: string
+}
+
 // ── Responsible gambling ───────────────────────────────────────────────────
 
 export type SelfExclusionPeriod = '24h' | '7d' | '30d' | '6m' | '1y' | 'permanent'

@@ -1,4 +1,10 @@
-import { useQueries, useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  useMutation,
+} from '@tanstack/react-query'
 import { useCookies } from 'react-cookie'
 import {
   apiClient,
@@ -33,6 +39,8 @@ import type {
   SportsExchangeOrder,
   SportsExchangeOrderList,
   SportsExchangeOrderPayload,
+  SportsExchangeQuote,
+  SportsExchangeQuotePayload,
 } from '../types/house.types'
 
 /**
@@ -189,6 +197,29 @@ export const useHouseCashOut = (positionId: string) => {
 }
 
 // ── Sports Exchange ────────────────────────────────────────────────────────
+
+/**
+ * The net payout and charges of a back/lay order before it's placed (`POST
+ * /bets/exchange/quote`). Places nothing. Pass null until there's something
+ * to price. The last quote stays on screen while the next loads.
+ */
+export const useSportsExchangeQuote = (body: SportsExchangeQuotePayload | null) => {
+  const [cookies] = useCookies(['token'])
+  const token = cookies?.token as string | undefined
+  return useQuery<SportsExchangeQuote>({
+    queryKey: ['sports-exchange-quote', body],
+    enabled: !!token && body != null,
+    queryFn: async () =>
+      (
+        await apiClient.post<SportsExchangeQuote>('/bets/exchange/quote', body, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      ).data,
+    placeholderData: keepPreviousData,
+    staleTime: 10_000,
+    retry: false,
+  })
+}
 
 export const usePlaceSportsExchangeOrder = () => {
   const qc = useQueryClient()

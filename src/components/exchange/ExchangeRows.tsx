@@ -181,6 +181,16 @@ export const ExchangePositionRow = ({
   const badge =
     POSITION_BADGE[position.result ?? position.status] ?? POSITION_BADGE.OPEN
   const settled = position.result != null
+  const bonusFunded = position.funding === 'BONUS'
+  // `netIfWonMinor` is exactly what settlement pays. On bonus positions the
+  // backend still wrongly includes the stake: TEMPORARY, subtract costMinor
+  // until Timi confirms the fix (follow-up PR), then use it as is.
+  const toWinMinor =
+    position.netIfWonMinor != null
+      ? bonusFunded
+        ? Math.max(Number(position.netIfWonMinor) - Number(position.costMinor), 0)
+        : position.netIfWonMinor
+      : position.grossEntitlementMinor
   return (
     <article
       className={`flex flex-col gap-2 ${compact ? 'rounded-lg border border-border p-3' : 'p-4'}`}
@@ -231,22 +241,37 @@ export const ExchangePositionRow = ({
           </span>
         </span>
         <span className='text-neutral-10'>
-          {settled ? 'Returned' : 'Pays if it wins'}{' '}
+          {settled ? 'Returned' : bonusFunded ? 'Profit if it wins' : 'To win'}{' '}
           <span className='font-semibold text-black'>
-            {formatMinor(settled ? (position.payoutMinor ?? 0) : position.grossEntitlementMinor)}
+            {formatMinor(settled ? (position.payoutMinor ?? 0) : toWinMinor)}
           </span>
         </span>
       </div>
       {!settled && (
         <p className='text-xs text-neutral-10'>
-          Before commission on profit.
+          {/* `netIfWonMinor` is exactly what settlement pays; older servers
+              only send the gross figure. */}
+          {position.netIfWonMinor != null
+            ? Number(position.exchangeCommissionIfWonMinor ?? 0) > 0
+              ? `After charges, including ${formatMinor(position.exchangeCommissionIfWonMinor)} Exchange commission.`
+              : 'After charges.'
+            : 'Before commission on profit.'}
           {position.soldQuantity > 0 &&
             ` Sold ${position.soldQuantity} shares for ${formatMinor(position.soldNetMinor)}.`}
         </p>
       )}
-      {settled && Number(position.winningsCommissionMinor) > 0 && (
+      {settled && (Number(position.winningsCommissionMinor) > 0 || Number(position.exchangeCommissionMinor) > 0) && (
         <p className='text-xs text-neutral-10'>
-          After {formatMinor(position.winningsCommissionMinor)} commission on profit.
+          After{' '}
+          {[
+            Number(position.winningsCommissionMinor) > 0 &&
+              `${formatMinor(position.winningsCommissionMinor)} commission on profit`,
+            Number(position.exchangeCommissionMinor) > 0 &&
+              `${formatMinor(position.exchangeCommissionMinor)} Exchange commission`,
+          ]
+            .filter(Boolean)
+            .join(' and ')}
+          .
         </p>
       )}
     </article>

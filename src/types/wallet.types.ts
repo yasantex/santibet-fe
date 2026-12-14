@@ -8,17 +8,15 @@ export interface WalletBalance {
    *  be withdrawn — see `withdrawable`. */
   total: string
   /** Cash that can be withdrawn (= `winnings`). Deposited money in `trading`
-   *  has to be bet first. A withdrawal's fee is taken from this on top of the
-   *  amount requested. */
+   *  has to be bet first. Withdrawals are free. */
   withdrawable?: string
-  /** Kobo: the part of `withdrawable` won on House bets. Withdrawn free. */
+  /** Kobo: the part of `withdrawable` won on House bets. Reports only. */
   withdrawableHouse?: string
-  /** Kobo: the part of `withdrawable` won on matched Exchange bets. The
-   *  withdrawal fee applies only to this part (House is used first). */
+  /** Kobo: the part of `withdrawable` won on Exchange bets. Reports only. */
   withdrawableExchange?: string
-  /** Kobo: the most this user can ask to withdraw right now, after the fee
-   *  and the per-withdrawal maximum. `"0"` when they
-   *  can't reach the minimum. Use it for "Max", not `withdrawable`. */
+  /** Kobo: the most this user can ask to withdraw right now: the whole
+   *  winnings balance, capped at the per-withdrawal maximum. `"0"` when they
+   *  can't reach the minimum. Use it for "Max". */
   maxWithdrawal?: string
   /** Bonus credit (kobo). Never part of `total` and never withdrawable. */
   bonus?: string
@@ -75,23 +73,23 @@ export interface WithdrawalBreakdown {
   totalDebit?: string
 }
 
-/** `POST /wallet/withdrawal-quote`: read-only preview of a withdrawal's cost.
- *  All kobo. No statutory charges: only the fee, on top of the amount. */
+/** `POST /wallet/withdrawal-quote`: read-only preview of a withdrawal. All
+ *  kobo. Withdrawals are free (backend #454): amount = debit = what's paid. */
 export interface WithdrawalChargesQuote {
   /** What the player asked for. */
   amount: string
-  /** The withdrawal fee, on top of the amount. `"0"` when the amount fits
-   *  inside House winnings: the fee applies only to the Exchange part. */
+  /** Always `"0"`. */
   fee: string
-  /** How much of `totalDebit` comes from House winnings (used first). */
+  /** Reports only: don't show. */
   fromHouseWinnings?: string
-  /** How much of `totalDebit` comes from Exchange winnings (fee included). */
+  /** Reports only: don't show. */
   fromExchangeWinnings?: string
   /** What reaches the bank or address. Equal to `amount`. */
   netPayable: string
-  /** What leaves the wallet: `amount + fee`. */
+  /** What leaves the wallet. Equal to `amount`. */
   totalDebit: string
-  /** The most this user can ask for right now. */
+  /** The most this user can ask for right now: the whole winnings balance,
+   *  capped at the per-withdrawal maximum. */
   maxAmount: string
 }
 

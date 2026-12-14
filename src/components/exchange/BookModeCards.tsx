@@ -17,7 +17,7 @@ const BOOK_MODES: Record<
   { title: string; subtitle: string; icon: typeof Target02Icon }
 > = {
   house: {
-    title: BET_KIND_LABEL.HOUSE,
+    title: 'Against the House',
     subtitle: 'Bet directly with SantiBet • Instant bet',
     icon: Home01Icon,
   },

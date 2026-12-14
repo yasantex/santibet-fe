@@ -176,6 +176,12 @@ const ExchangeCashOutButton = ({
                 label='Commission on profit'
                 value={`− ${formatMinor(quote.commissionMinor)}`}
               />
+              {Number(quote.exchangeCommissionMinor ?? 0) > 0 && (
+                <Row
+                  label='Exchange commission'
+                  value={`− ${formatMinor(quote.exchangeCommissionMinor)}`}
+                />
+              )}
               {Number(quote.taxMinor) > 0 && (
                 <Row label='Tax' value={`− ${formatMinor(quote.taxMinor)}`} />
               )}

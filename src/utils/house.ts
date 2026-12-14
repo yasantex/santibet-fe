@@ -75,6 +75,8 @@ const CODE_TEXT: Record<string, string> = {
   STAKE_BELOW_MINIMUM: 'Your stake is below the minimum.',
   STAKE_ABOVE_MAXIMUM: 'Your stake is above the maximum for live bets.',
   STAKE_TOO_SMALL: 'Your stake is too small for these odds.',
+  STAKE_INVALID: 'Enter a valid stake.',
+  OUTCOME_NOT_FOUND: 'This selection isn’t available any more.',
   INSUFFICIENT_FUNDS: 'Not enough funds for this bet.',
   KYC_REQUIRED: 'Verify your identity to bet on this market.',
   SELF_EXCLUDED: 'Your account is self-excluded from betting.',

@@ -35,10 +35,8 @@ import useAccountSuspended from '../../hooks/useAccountSuspended'
 import SuspendedHint from '../globals/SuspendedHint'
 import useAuthNavigate from '../../hooks/useAuthNavigate'
 import useMarketOpen from '../../hooks/useMarketOpen'
-import useBonusSlip from '../../hooks/useBonusSlip'
-import BonusSlipToggle from '../bonus/BonusSlipToggle'
 import { shortOutcomeLabel, teamsFromTitle } from '../../utils/teamNames'
-import { BONUS_KYC_CODE, bonusReasonText } from '../../utils/bonus'
+import { bonusReasonText } from '../../utils/bonus'
 import { KYC_PATH } from '../../utils/authRedirect'
 import type { FundedBy } from '../../types/bonus.types'
 import { useOddsFormat } from '../../hooks/useOddsFormat'
@@ -61,8 +59,7 @@ export interface PlacedOrder {
   stake: number
   /** 0–1. */
   price: number
-  /** Naira — payout if it wins, after fees. For a bonus bet, what a win
-   *  credits (bonus balance or locked winnings). */
+  /** Naira — payout if it wins, after fees. */
   payout: number
   /** Naira — fee from the quote the player accepted (0 if none). */
   fee: number
@@ -214,53 +211,29 @@ const OrderForm = ({
       : Math.round(price * 100)
   const estimated = (quote?.estimated ?? false) || isPool
 
-  // Bonus credit: while "Use bonus" is on, the stake comes out of the bonus
-  // balance and bonus rules (price band, live, min/max stake…) apply.
-  const bonusSlip = useBonusSlip({
-    market,
-    outcome,
-    type: 'market',
-    stake: stakeNum,
-    price,
-    isSignedIn,
-  })
-  const usingBonus = bonusSlip.active
-  const spendable = usingBonus ? bonusSlip.balance : cash
-  const selectedBonusReason = bonusSlip.ineligibleReason(outcome?.id)
+  // House bets (pool and fixed odds) are cash only: bonus credit works on
+  // share Exchange markets alone (ExchangePanel).
+  const spendable = cash
 
   // The smallest stake this order can go through at (0 = no minimum).
-  const minRequired = Math.max(
-    marketMinNaira ?? 0,
-    usingBonus ? (bonusSlip.minStake ?? 0) : 0,
-  )
+  const minRequired = marketMinNaira ?? 0
   const minLabel = formatCurrency(minRequired)
   const belowMin = stakeNum > 0 && stakeNum < minRequired
   const amountValid = stakeNum > 0 && !belowMin
 
-  // A bonus awaiting KYC stops at the "verify" prompt on submit, so the amount
-  // rules below must not block the button and hide it.
-  const kycFirst =
-    bonusSlip.offered && bonusSlip.useBonus && bonusSlip.pendingKyc
   // An unloaded wallet reads as ₦0, which must not look like a real shortfall.
-  const fundsKnown =
-    isOpen && isSignedIn && !kycFirst && (usingBonus || wallet != null)
+  const fundsKnown = isOpen && isSignedIn && wallet != null
   const canAffordMin = !fundsKnown || spendable >= minRequired
   const shortfall = fundsKnown
     ? Math.max(Math.max(stakeNum, minRequired) - spendable, 0)
     : 0
   const needsFunds = shortfall > 0
-  // Bonus credit can't be topped up, so only a cash bet is sent to the wallet.
-  const goToFunds = needsFunds && !usingBonus
+  const goToFunds = needsFunds
 
   // Why the amount can't be placed yet, shown as it's typed.
   const amountNotice = (() => {
-    if (!isOpen || kycFirst) return null
+    if (!isOpen) return null
     if (needsFunds) {
-      if (usingBonus) {
-        return canAffordMin
-          ? 'Not enough bonus credit for this stake.'
-          : `You don't have enough bonus credit for the ${minLabel} minimum. Turn off bonus to bet with cash.`
-      }
       return stakeNum > minRequired
         ? `You need ${formatCurrency(shortfall)} more to bet this amount.`
         : `Minimum bet is ${minLabel}. You need ${formatCurrency(shortfall)} more.`
@@ -273,11 +246,9 @@ const OrderForm = ({
 
   // Button label when the order can't go through yet (it's disabled then).
   const blockedLabel =
-    !isOpen || !isSignedIn || kycFirst
+    !isOpen || !isSignedIn
       ? null
-      : needsFunds && usingBonus
-        ? 'Not enough bonus credit'
-        : stakeNum <= 0
+      : stakeNum <= 0
           ? 'Enter an amount'
           : belowMin
             ? `Minimum is ${minLabel}`
@@ -340,34 +311,7 @@ const OrderForm = ({
       showWarningToast('Enter an amount to predict')
       return
     }
-    if (bonusSlip.offered && bonusSlip.useBonus && bonusSlip.pendingKyc) {
-      setBetErrorCode(BONUS_KYC_CODE)
-      setBetError('Verify your identity to start using your bonus')
-      return
-    }
-    if (usingBonus) {
-      if (selectedBonusReason) {
-        setBetError(selectedBonusReason)
-        return
-      }
-      if (stakeNum > bonusSlip.balance) {
-        setBetError('Not enough bonus credit for this stake')
-        return
-      }
-      if (bonusSlip.minStake != null && stakeNum < bonusSlip.minStake) {
-        setMinStake(Math.min(bonusSlip.minStake, bonusSlip.balance))
-        setBetError(
-          `The minimum bonus bet is ${formatCurrency(bonusSlip.minStake)}`,
-        )
-        return
-      }
-      if (bonusSlip.maxStake != null && stakeNum > bonusSlip.maxStake) {
-        setBetError(
-          `The maximum bonus bet is ${formatCurrency(bonusSlip.maxStake)}`,
-        )
-        return
-      }
-    } else if (isSignedIn && stakeNum > cash) {
+    if (isSignedIn && stakeNum > cash) {
       // Same wording as the live notice under the amount (UAT 06-04).
       setBetError(
         `You need ${formatCurrency(stakeNum - cash)} more to bet this amount. Available: ${formatCurrency(cash)}.`,
@@ -402,9 +346,8 @@ const OrderForm = ({
           }
         : {}),
       // Always explicit: left out, the server falls back to the player's bonus
-      // default, while this form checked the stake against the balance it's
-      // actually spending (cash unless "Use bonus" is on).
-      useBonus: usingBonus,
+      // default. House bets are cash only.
+      useBonus: false,
     }
     try {
       const bet = await placeBet({
@@ -427,7 +370,7 @@ const OrderForm = ({
         )
         return
       }
-      const fundedBy = bet.fundedBy ?? (usingBonus ? 'BONUS' : 'CASH')
+      const fundedBy = bet.fundedBy ?? 'CASH'
       onPlaced({
         bet,
         outcomeLabel: pickLabel
@@ -435,12 +378,9 @@ const OrderForm = ({
           : outcome.label,
         stake: stakeNum,
         price,
-        payout: fundedBy === 'BONUS' ? bonusSlip.creditOnWin : payout,
+        payout,
         fee,
         fundedBy,
-        ...(fundedBy === 'BONUS'
-          ? { bonusCreditsTo: bonusSlip.creditsTo }
-          : {}),
       })
       setAmount('')
     } catch (error) {
@@ -531,9 +471,6 @@ const OrderForm = ({
         {market.outcomes.map((o, i) => {
           const active = o.id === outcome?.id
           const tone = outcomeTone(market, o.id, i)
-          // Greyed while betting bonus: still selectable, so the player can
-          // see why, or switch the bonus off and bet cash.
-          const noBonus = bonusSlip.ineligibleReason(o.id)
           return (
             <button
               key={o.id}
@@ -542,12 +479,12 @@ const OrderForm = ({
                 clearBetError()
                 onSelectOutcome(o)
               }}
-              title={noBonus ?? o.label}
+              title={o.label}
               className={`flex min-w-0 flex-1 flex-col items-center rounded-lg border py-2 text-sm font-bold transition-colors ${
                 active
                   ? TONE_STYLES[tone].active
                   : 'border-border text-neutral-10 hover:text-black'
-              } ${noBonus ? 'opacity-45' : ''}`}
+              }`}
             >
               <span className='flex w-full min-w-0 items-center justify-center gap-1.5'>
                 <TeamLogo team={findTeam(market.teams, o.label)} size={16} />
@@ -556,23 +493,10 @@ const OrderForm = ({
                 </span>
               </span>
               <span>{priceLabel(market, o)}</span>
-              {noBonus && (
-                <span className='text-[10px] font-semibold normal-case text-neutral-10'>
-                  No bonus
-                </span>
-              )}
             </button>
           )
         })}
       </div>
-
-      {isSignedIn && <BonusSlipToggle slip={bonusSlip} />}
-
-      {usingBonus && selectedBonusReason && !betError && (
-        <p className='-mt-2 rounded-lg bg-warning/10 px-3 py-2 text-xs font-medium text-black'>
-          {selectedBonusReason}
-        </p>
-      )}
 
       {/* Amount */}
       <div className='flex flex-col gap-2'>
@@ -587,10 +511,8 @@ const OrderForm = ({
             )}
           </span>
           {isSignedIn && (
-            <span
-              className={usingBonus ? 'font-semibold text-success' : 'text-neutral-10'}
-            >
-              {usingBonus ? 'Bonus' : 'Available'}: {formatCurrency(spendable)}
+            <span className='text-neutral-10'>
+              Available: {formatCurrency(spendable)}
             </span>
           )}
         </div>
@@ -667,16 +589,10 @@ const OrderForm = ({
           </p>
         )}
 
-        {usingBonus && bonusSlip.quoteRefusal && !betError && !amountNotice && (
-          <p className='text-xs font-medium text-warning'>
-            {bonusSlip.quoteRefusal}
-          </p>
-        )}
-
         {betError && (
           <div className='flex flex-col gap-2 rounded-lg bg-error-bg px-3 py-2.5'>
             <p className='text-xs font-medium text-error'>{betError}</p>
-            {(betErrorCode === BONUS_KYC_CODE || betErrorCode === 'KYC_REQUIRED') && (
+            {betErrorCode === 'KYC_REQUIRED' && (
               <button
                 type='button'
                 onClick={() => navigate(KYC_PATH)}
@@ -697,7 +613,7 @@ const OrderForm = ({
                 >
                   Use minimum · {formatCurrency(minStake)}
                 </button>
-              ) : !usingBonus ? (
+              ) : (
                 // Filling in a minimum they can't cover would only dead-end.
                 <button
                   type='button'
@@ -706,7 +622,7 @@ const OrderForm = ({
                 >
                   Add funds
                 </button>
-              ) : null)}
+              ))}
           </div>
         )}
       </div>
@@ -767,22 +683,7 @@ const OrderForm = ({
             </span>
           </div>
         )}
-        {usingBonus ? (
-          // A bonus win credits the bonus balance (or, for the deposit bonus,
-          // only the profit as locked winnings) — not cash.
-          <div className='flex justify-between gap-3'>
-            <span className='text-neutral-10'>
-              {bonusSlip.creditsTo === 'LOCKED_WINNINGS'
-                ? 'Win (locked winnings)'
-                : 'Win (to bonus balance)'}
-            </span>
-            <span
-              className={`font-semibold ${amountValid ? 'text-success' : 'text-black'} ${bonusSlip.quoteLoading ? 'opacity-60' : ''}`}
-            >
-              {amountValid ? formatCurrency(bonusSlip.creditOnWin) : '-'}
-            </span>
-          </div>
-        ) : (
+        {(
           <>
             <div className='flex justify-between gap-3'>
               <span className='min-w-0 text-neutral-10'>
@@ -833,9 +734,7 @@ const OrderForm = ({
                 : (blockedLabel ??
                   (movedFrom != null
                     ? 'Accept new price'
-                    : usingBonus
-                      ? `${submitText} with bonus`
-                      : submitText))
+                    : submitText))
         }
         variation='primary'
         size='large'

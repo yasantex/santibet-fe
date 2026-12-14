@@ -10,10 +10,10 @@ import Deposit from '../components/appModals/Deposit'
 import { Button } from '../components/globals/Button'
 import { Tabs } from '../components/globals/Tabs'
 import {
+  useBonusAwards,
   useBonuses,
   useBonusHistory,
   useBonusOffer,
-  useCurrentBonus,
 } from '../data_layer/bonuses'
 import { formatDate } from '../utils/functions'
 import {
@@ -25,7 +25,7 @@ import {
   koboToNumber,
 } from '../utils/bonus'
 import useAccountSuspended from '../hooks/useAccountSuspended'
-import type { BonusHistoryEntry } from '../types/bonus.types'
+import type { BonusHistoryEntry, CurrentBonus } from '../types/bonus.types'
 
 type BonusTab = 'activity' | 'past'
 
@@ -208,12 +208,43 @@ const PastBonuses = () => {
   )
 }
 
+/** One bonus's own rules and terms: each bonus keeps its own. */
+const BonusRules = ({ bonus }: { bonus: CurrentBonus }) => (
+  <section className='flex flex-col gap-3 rounded-lg bg-card p-4'>
+    <h2 className='text-base font-semibold text-black'>
+      How {bonus.display?.title || bonus.title} works
+    </h2>
+    <ul className='flex flex-col gap-2'>
+      {bonusRuleLines(bonus).map((line) => (
+        <li key={line} className='flex items-start gap-2 text-sm text-black'>
+          <HugeiconsIcon
+            icon={CheckmarkCircle02Icon}
+            size={16}
+            className='mt-0.5 shrink-0 text-success'
+          />
+          {line}
+        </li>
+      ))}
+    </ul>
+    {bonus.display?.termsUrl && (
+      <Link
+        to={bonus.display.termsUrl}
+        className='w-fit text-xs font-semibold text-neutral-10 underline underline-offset-2 hover:text-black'
+      >
+        Full terms & conditions
+      </Link>
+    )}
+  </section>
+)
+
 const Bonuses = () => {
   const suspended = useAccountSuspended()
   const [tab, setTab] = useState<BonusTab>('activity')
   const [depositOpen, setDepositOpen] = useState(false)
-  const { bonus, isLoading } = useCurrentBonus()
-  const { data: offer } = useBonusOffer(!bonus)
+  // Every live bonus, in the order bets use them. A deposit no longer ends
+  // one, so the first-deposit offer can show beside a live sign-up bonus.
+  const { awards, isLoading } = useBonusAwards()
+  const { data: offer } = useBonusOffer()
 
   return (
     <main className='mx-auto flex w-full flex-col gap-6'>
@@ -223,36 +254,16 @@ const Bonuses = () => {
 
       {isLoading ? (
         <div className='h-56 animate-pulse rounded-lg bg-card' />
-      ) : bonus ? (
-        <>
-          <BonusCard bonus={bonus} />
-          <section className='flex flex-col gap-3 rounded-lg bg-card p-4'>
-            <h2 className='text-base font-semibold text-black'>
-              How your bonus works
-            </h2>
-            <ul className='flex flex-col gap-2'>
-              {bonusRuleLines(bonus).map((line) => (
-                <li key={line} className='flex items-start gap-2 text-sm text-black'>
-                  <HugeiconsIcon
-                    icon={CheckmarkCircle02Icon}
-                    size={16}
-                    className='mt-0.5 shrink-0 text-success'
-                  />
-                  {line}
-                </li>
-              ))}
-            </ul>
-            {bonus.display?.termsUrl && (
-              <Link
-                to={bonus.display.termsUrl}
-                className='w-fit text-xs font-semibold text-neutral-10 underline underline-offset-2 hover:text-black'
-              >
-                Full terms & conditions
-              </Link>
-            )}
-          </section>
-        </>
-      ) : offer?.show ? (
+      ) : (
+        awards.map((b) => (
+          <div key={b.id} className='flex flex-col gap-3'>
+            <BonusCard bonus={b} />
+            <BonusRules bonus={b} />
+          </div>
+        ))
+      )}
+
+      {isLoading ? null : offer?.show ? (
         <section className='flex flex-col gap-4 rounded-lg border border-brand-green/40 bg-card p-4 sm:flex-row sm:items-center'>
           <span className='flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-surface-success text-success'>
             <HugeiconsIcon icon={GiftIcon} size={24} />
@@ -286,7 +297,7 @@ const Bonuses = () => {
             onClick={() => setDepositOpen(true)}
           />
         </section>
-      ) : (
+      ) : awards.length > 0 ? null : (
         <section className='flex flex-col items-center gap-2 rounded-lg bg-card p-6 text-center'>
           <HugeiconsIcon icon={GiftIcon} size={28} className='text-neutral-10' />
           <p className='text-sm font-semibold text-black'>No active bonus</p>
