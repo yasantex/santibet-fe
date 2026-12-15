@@ -182,15 +182,9 @@ export const ExchangePositionRow = ({
     POSITION_BADGE[position.result ?? position.status] ?? POSITION_BADGE.OPEN
   const settled = position.result != null
   const bonusFunded = position.funding === 'BONUS'
-  // `netIfWonMinor` is exactly what settlement pays. On bonus positions the
-  // backend still wrongly includes the stake: TEMPORARY, subtract costMinor
-  // until Timi confirms the fix (follow-up PR), then use it as is.
-  const toWinMinor =
-    position.netIfWonMinor != null
-      ? bonusFunded
-        ? Math.max(Number(position.netIfWonMinor) - Number(position.costMinor), 0)
-        : position.netIfWonMinor
-      : position.grossEntitlementMinor
+  // Exactly what settlement pays: on a bonus position the stake is already left
+  // out. Older servers only send the gross figure.
+  const toWinMinor = position.netIfWonMinor ?? position.grossEntitlementMinor
   return (
     <article
       className={`flex flex-col gap-2 ${compact ? 'rounded-lg border border-border p-3' : 'p-4'}`}
