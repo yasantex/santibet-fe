@@ -49,6 +49,7 @@ import {
   formatCurrency,
   scrollToTop,
   spendableBalance,
+  waitingToMatchCash,
   toMajorUnits,
 } from '../utils/functions'
 import type { WalletBalance } from '../types/wallet.types'
@@ -307,14 +308,15 @@ const Header = () => {
   const { events: liveBets } = useLiveBets({ limit: 100 })
   const liveCount = liveBets.length
 
-  // Total Balance = cash + the CASH staked on live bets: the same figure as
-  // the My Bets summary card. Bonus stakes are left out (never cash). Shown
+  // Total Balance = cash + the CASH staked on live bets or held for unmatched
+  // Exchange orders: the same figure as the My Bets summary card. Bonus stakes are left out (never cash). Shown
   // once the server's `openStake` split is available.
   const { data: portfolio } = usePortfolioSummary()
   const totalBalance =
     wallet && portfolio?.openStake
       ? spendableBalance(wallet) +
-        toMajorUnits(portfolio.openStake.cash.amount)
+        toMajorUnits(portfolio.openStake.cash.amount) +
+        waitingToMatchCash(portfolio)
       : null
 
   // Backstop for the notification stream: a bet settling or being voided moves

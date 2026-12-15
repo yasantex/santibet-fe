@@ -14,6 +14,17 @@ import type {
 import { betKindOf } from '../../utils/betKind'
 import { formatOdds } from '../../utils/odds'
 import { marketLabel, refundLine, refundReason } from './betDisplay'
+import {
+  formatMinor,
+  formatShareMinor,
+  minorToNaira,
+  nothingMatched,
+  positionCostMinor,
+  positionReturnedMinor,
+} from '../../utils/exchange'
+import type { ExchangeNames } from '../../data_layer/exchange'
+import type { MyExchangeOrder } from '../../data_layer/exchangeOrders'
+import type { ExchangePosition } from '../../types/exchange.types'
 
 export type ActivityKind =
   | 'buy'
@@ -60,7 +71,7 @@ export type Activity = {
   probability?: number
   /** Set on combo rows, which expand to list every leg. */
   combo?: ComboTicket
-  /** Refund rows: "Refunded ₦X · why", from what the API says. */
+  /** A line under the pick: "Refunded ₦X · why", from what the API says. */
   refundLine?: string | null
   /** Signed naira; null shows a dash (a loss, or an order that never filled). */
   value: number | null
@@ -193,30 +204,137 @@ const comboActivity = (c: ComboTicket): Activity[] => {
   ]
 }
 
+/** A finished Exchange position: won, lost, refunded or cashed out. */
+const exchangePositionActivity = (
+  p: ExchangePosition,
+  finishedAt: string | null,
+): Activity | null => {
+  if (p.status === 'OPEN') return null
+  const kind: ActivityKind =
+    p.status === 'CLOSED'
+      ? 'cashout'
+      : p.result === 'WON'
+        ? 'won'
+        : p.result === 'LOST'
+          ? 'lost'
+          : 'refund'
+  const returned = positionReturnedMinor(p)
+  // A position's cost covers only the shares still held, so one that was sold
+  // in full has no price left to show.
+  const held = p.quantity > 0
+  const notes = [
+    kind === 'refund' &&
+      `Refunded ${formatMinor(p.payoutMinor)} · The market was voided`,
+    kind !== 'cashout' &&
+      p.soldQuantity > 0 &&
+      `Includes ${formatMinor(p.soldNetMinor)} from ${p.soldQuantity} shares cashed out`,
+  ].filter(Boolean)
+  return {
+    id: `exchange-pos-${p.id}`,
+    kind,
+    at: time(finishedAt),
+    iso: finishedAt ?? '',
+    title: p.marketTitle,
+    marketId: p.betMarketId ?? p.marketId,
+    settled: kind !== 'cashout',
+    outcomeLabel: p.outcomeLabel,
+    betKind: 'EXCHANGE',
+    price: held ? formatShareMinor(p.averagePriceMinor) : undefined,
+    probability: held
+      ? Number(p.costMinor) / Number(p.grossEntitlementMinor) || undefined
+      : undefined,
+    refundLine: notes.join(' · ') || null,
+    value:
+      kind === 'lost' && returned === 0
+        ? -minorToNaira(positionCostMinor(p))
+        : minorToNaira(returned),
+  }
+}
+
 /**
- * One activity feed from the bets list (buys), finished positions (results)
- * and combos. Items older than the oldest loaded page of a source that still
+ * An Exchange order that ended with nothing matched. One that matched in part
+ * shows as its position instead.
+ */
+const exchangeOrderActivity = (
+  { order, sports }: MyExchangeOrder,
+  names: ExchangeNames,
+): Activity | null => {
+  const ended = order.status === 'CANCELLED' || order.status === 'EXPIRED_AT_CLOSE'
+  if (!ended || !nothingMatched(order)) return null
+  const notes = [
+    order.status === 'EXPIRED_AT_CLOSE' && 'Not matched before the market closed',
+    order.side === 'SELL' && 'Sell order: you kept your shares',
+    // Bonus credit goes back only while its bonus is live, so don't promise it.
+    order.side === 'BUY' &&
+      order.funding === 'CASH' &&
+      Number(order.holds.releasedMinor) > 0 &&
+      `${formatMinor(order.holds.releasedMinor)} returned`,
+  ].filter(Boolean)
+  return {
+    id: `exchange-order-${order.id}`,
+    kind: 'canceled',
+    // By when it was placed, as the list pages (and as cancelled bets show).
+    at: time(order.createdAt),
+    iso: order.createdAt,
+    title: names.market(order.marketId) ?? 'Market',
+    // Placed at odds, it trades on a hidden contract with no page to link to.
+    marketId: order.marketId,
+    settled: !!sports || names.finished(order.marketId),
+    outcomeLabel: sports
+      ? `${sports.side === 'LAY' ? 'Lay ' : ''}${sports.outcome}`
+      : (names.outcome(order.outcomeId) ?? 'Outcome'),
+    betKind: 'EXCHANGE',
+    price: sports
+      ? formatOdds(sports.limitOdds)
+      : formatShareMinor(order.limitPriceMinor),
+    probability: sports
+      ? undefined
+      : Number(order.limitPriceMinor) / Number(order.payoutUnitMinor) || undefined,
+    refundLine: notes.join(' · ') || null,
+    value: null,
+  }
+}
+
+/**
+ * One activity feed from the bets list (buys), finished positions (results),
+ * combos and the Exchange. Items older than the oldest loaded page of a source that still
  * has more are held back so they slot in at the right place once it loads.
  */
 export const buildActivity = ({
   bets,
   settledPositions,
   combos,
+  exchange,
   betsCutoff,
   positionsCutoff,
 }: {
   bets: Bet[]
   settledPositions: BetPosition[]
   combos: ComboTicket[]
+  exchange: {
+    /** Every position: this list isn't paged. */
+    positions: ExchangePosition[]
+    finishedAt: (p: ExchangePosition) => string | null
+    orders: MyExchangeOrder[]
+    names: ExchangeNames
+    cutoff: number
+  }
   betsCutoff: number
   positionsCutoff: number
 }): Activity[] => {
-  const cutoff = Math.max(betsCutoff, positionsCutoff)
+  const cutoff = Math.max(betsCutoff, positionsCutoff, exchange.cutoff)
   return [
     ...bets.map(betActivity).filter((a): a is Activity => !!a),
     ...settledPositions.map(positionActivity).filter((a): a is Activity => !!a),
     ...combos.flatMap(comboActivity),
-  ].filter((a) => a.at >= cutoff)
+    ...exchange.positions
+      .map((p) => exchangePositionActivity(p, exchange.finishedAt(p)))
+      .filter((a): a is Activity => !!a),
+    ...exchange.orders
+      .map((o) => exchangeOrderActivity(o, exchange.names))
+      .filter((a): a is Activity => !!a),
+    // An undated row can't be placed, so it shows rather than going missing.
+  ].filter((a) => a.at === 0 || a.at >= cutoff)
 }
 
 export const filterActivity = (

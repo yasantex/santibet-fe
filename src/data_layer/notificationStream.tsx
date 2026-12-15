@@ -15,7 +15,10 @@ import {
   BET_PORTFOLIO_KEY,
   BET_POSITIONS_KEY,
   DEPOSITS_KEY,
+  EXCHANGE_ORDERS_KEY,
+  EXCHANGE_POSITIONS_KEY,
   NOTIFICATIONS_KEY,
+  SPORTS_EXCHANGE_ORDERS_KEY,
   UNREAD_COUNT_KEY,
   WALLET_BALANCE_KEY,
   WALLET_TRANSACTIONS_KEY,
@@ -144,6 +147,9 @@ const invalidateForNotification = (
     qc.invalidateQueries({ queryKey: BETS_KEY })
     qc.invalidateQueries({ queryKey: BET_POSITIONS_KEY })
     qc.invalidateQueries({ queryKey: BET_PORTFOLIO_KEY })
+    qc.invalidateQueries({ queryKey: EXCHANGE_ORDERS_KEY })
+    qc.invalidateQueries({ queryKey: EXCHANGE_POSITIONS_KEY })
+    qc.invalidateQueries({ queryKey: SPORTS_EXCHANGE_ORDERS_KEY })
   }
   if (BONUS_MOVING_TYPES.includes(notificationType)) {
     qc.invalidateQueries({ queryKey: BONUS_KEY })

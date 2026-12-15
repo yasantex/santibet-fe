@@ -180,6 +180,9 @@ export interface ExchangePosition {
   marketTitle: string
   outcomeId: string
   outcomeLabel: string
+  /** The market the player bet on. Differs from `marketId` on a sports bet,
+   *  which trades as a hidden contract with no page of its own. */
+  betMarketId?: string
   status: ExchangePositionStatus
   funding: ExchangeFunding
   quantity: number
@@ -203,6 +206,9 @@ export interface ExchangePosition {
   exchangeCommissionIfWonMinor?: string
   /** Exchange commission actually taken, once settled. Null while open. */
   exchangeCommissionMinor?: string | null
+  /** When the first shares matched. Not live yet: treat as optional. */
+  openedAt?: string
+  /** Null on a cashed-out (CLOSED) position. */
   settledAt: string | null
 }
 
