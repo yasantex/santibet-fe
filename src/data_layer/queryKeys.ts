@@ -17,6 +17,12 @@ export const BETS_KEY = ['bets']
 export const BET_POSITIONS_KEY = ['bet-positions']
 export const BET_PORTFOLIO_KEY = ['bet-portfolio']
 
+// A sports Exchange order is in both order lists, so a change to one
+// refreshes the other.
+export const EXCHANGE_ORDERS_KEY = ['exchange-orders']
+export const EXCHANGE_POSITIONS_KEY = ['exchange-positions']
+export const SPORTS_EXCHANGE_ORDERS_KEY = ['sports-exchange-orders']
+
 export const BONUS_KEY = ['bonuses']
 export const CURRENT_BONUS_KEY = ['bonuses', 'current']
 export const BONUS_OFFER_KEY = ['bonuses', 'offer']

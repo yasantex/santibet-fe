@@ -1,7 +1,7 @@
 import type { MarketCardVM, OutcomeVM, RawMarket } from '../types/market.types'
 import type { FormatDateTimeOptions } from '../types/types'
 import type { WalletBalance } from '../types/wallet.types'
-import type { Bet, BetPosition } from '../types/bet.types'
+import type { Bet, BetPosition, PortfolioSummary } from '../types/bet.types'
 import { formatOdds } from './odds'
 
 export function getInitials(first: string, last: string): string {
@@ -39,6 +39,11 @@ export const toMajorUnits = (amount: string | number): number =>
  */
 export const spendableBalance = (wallet?: WalletBalance | null): number =>
   toMajorUnits(wallet?.total ?? 0)
+
+/** Cash held for Exchange orders nobody has matched yet, in naira; 0 on an API
+ *  that doesn't send it. */
+export const waitingToMatchCash = (summary?: PortfolioSummary | null): number =>
+  toMajorUnits(summary?.waitingToMatch?.held.cash.amount ?? 0)
 
 /** Cash that can be withdrawn, in naira. Only winnings qualify: deposits in
  *  `trading` must be bet first. Falls back to `winnings` on an older API. */
