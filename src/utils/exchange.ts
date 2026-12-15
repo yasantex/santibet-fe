@@ -8,6 +8,7 @@ import type {
   ExchangeMarket,
   ExchangeOrder,
   ExchangeOrderStatus,
+  ExchangePosition,
 } from '../types/exchange.types'
 
 /** ₦ from kobo, e.g. "3900" → 39. */
@@ -84,6 +85,56 @@ export const ORDER_STATUS_BADGE: Record<
 
 export const isOrderLive = (o: ExchangeOrder) =>
   o.status === 'OPEN_UNMATCHED' || o.status === 'PARTIALLY_FILLED'
+
+/** Nobody took any of it. Once part matches, the position shows that part. */
+export const nothingMatched = (o: ExchangeOrder) => o.filledQuantity === 0
+
+/** Kobo paid for the shares still held, purchase fee included. */
+export const positionCostMinor = (p: ExchangePosition) =>
+  Number(p.costMinor) + Number(p.feesMinor)
+
+/** Kobo a finished position returned: its settlement plus any shares sold. */
+export const positionReturnedMinor = (p: ExchangePosition) =>
+  Number(p.payoutMinor ?? 0) + Number(p.soldNetMinor)
+
+/** Kobo an open position pays if it wins: exactly what settlement pays. On a
+ *  bonus position the stake is already left out. Older servers only send the
+ *  gross figure. */
+export const positionToWinMinor = (p: ExchangePosition) =>
+  Number(p.netIfWonMinor ?? p.grossEntitlementMinor)
+
+/**
+ * When each position opened and finished. The API sends no finish time for a
+ * cashed-out position, and `openedAt` isn't live yet, so both fall back to the
+ * fills on the orders loaded so far. Null when nothing says.
+ */
+export const positionDates = (orders: ExchangeOrder[]) => {
+  const key = (x: { marketId: string; outcomeId: string; funding: string }) =>
+    `${x.marketId}:${x.outcomeId}:${x.funding}`
+  const firstBuy = new Map<string, string>()
+  const lastSale = new Map<string, string>()
+  orders.forEach((o) => {
+    const k = key(o)
+    o.fills.forEach(({ executedAt }) => {
+      if (o.side === 'BUY') {
+        const first = firstBuy.get(k)
+        if (!first || executedAt < first) firstBuy.set(k, executedAt)
+      } else {
+        const last = lastSale.get(k)
+        if (!last || executedAt > last) lastSale.set(k, executedAt)
+      }
+    })
+  })
+  const openedAt = (p: ExchangePosition) =>
+    p.openedAt ?? firstBuy.get(key(p)) ?? p.settledAt ?? lastSale.get(key(p)) ?? null
+  return {
+    openedAt,
+    finishedAt: (p: ExchangePosition) =>
+      p.settledAt ??
+      (p.status === 'CLOSED' ? lastSale.get(key(p)) : undefined) ??
+      openedAt(p),
+  }
+}
 
 export const CASH_OUT_REASON_TEXT: Record<ExchangeCashOutReason, string> = {
   NO_BUYERS: 'Cash Out unavailable: no buyers right now.',

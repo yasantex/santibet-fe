@@ -5,6 +5,7 @@ import ComboLegs from './ComboLegs'
 import CashOutButton from '../markets/CashOutButton'
 import ShareBetButton from '../markets/ShareBetButton'
 import MarketTitleLink from '../markets/MarketTitleLink'
+import ExchangeCashOutButton from '../exchange/ExchangeCashOutButton'
 import BonusBetBadge from '../bonus/BonusBetBadge'
 import BetKindBadge from '../bets/BetKindBadge'
 import { betKindOf } from '../../utils/betKind'
@@ -18,6 +19,7 @@ import {
 } from '../../utils/functions'
 import { useOddsFormat } from '../../hooks/useOddsFormat'
 import { formatOdds, oddsFromPrice } from '../../utils/odds'
+import { formatMinor, formatShareMinor } from '../../utils/exchange'
 import { POSITION_GRID, type PositionRow as Row } from './positionRows'
 
 const Cell = ({
@@ -194,6 +196,74 @@ const PositionRow = ({ row }: { row: Extract<Row, { kind: 'position' }> }) => {
   )
 }
 
+/** Matched Exchange shares. Any unmatched rest is on Pending Orders. */
+const ExchangeRow = ({ row }: { row: Extract<Row, { kind: 'exchange' }> }) => {
+  const { position } = row
+  const { format: oddsFormat } = useOddsFormat()
+  const price = formatShareMinor(position.averagePriceMinor)
+  const cost = Number(position.costMinor)
+  const odds = formatOdds(
+    cost > 0 ? Number(position.grossEntitlementMinor) / cost : 0,
+  )
+  return (
+    <div
+      className={`grid grid-cols-3 items-center gap-x-3 gap-y-3 rounded-xl bg-card p-3 md:gap-y-0 ${POSITION_GRID}`}
+    >
+      <div className='col-span-3 flex min-w-0 items-center gap-3 md:col-span-1'>
+        <MarketThumb title={row.title} />
+        <div className='flex min-w-0 flex-col gap-1'>
+          <MarketTitleLink
+            marketId={position.betMarketId ?? position.marketId}
+            settled={false}
+            className='truncate text-left text-sm font-semibold text-black'
+          >
+            {row.title}
+          </MarketTitleLink>
+          <div className='flex flex-wrap items-center gap-2'>
+            <OutcomeChip label={position.outcomeLabel} price={price} />
+            <span className='text-xs text-neutral-10'>
+              {position.quantity.toLocaleString()} shares
+              {position.lockedQuantity > 0 &&
+                ` (${position.lockedQuantity.toLocaleString()} for sale)`}
+            </span>
+            <BetKindBadge kind='EXCHANGE' />
+            {position.funding === 'BONUS' && <BonusBetBadge />}
+          </div>
+          {position.soldQuantity > 0 && (
+            <span className='text-xs text-neutral-10'>
+              Sold {position.soldQuantity.toLocaleString()} shares for{' '}
+              {formatMinor(position.soldNetMinor)}
+            </span>
+          )}
+        </div>
+      </div>
+      <Cell label='Odds: Bought' className='text-neutral-10'>
+        <span className='flex flex-col'>
+          <span className='text-black'>{oddsFormat === 'odds' ? odds : price}</span>
+          <span className='text-xs'>{oddsFormat === 'odds' ? price : odds}</span>
+        </span>
+      </Cell>
+      <Cell label='Stake' className='text-neutral-10'>
+        {formatCurrency(row.traded)}
+      </Cell>
+      <Cell label='Potential Winnings' className='text-neutral-10'>
+        {formatCurrency(row.toWin)}
+      </Cell>
+      <Cell label='Cash Out Value'>
+        <span className='flex flex-col'>
+          <span className='font-semibold text-black'>-</span>
+          {position.cashOutEligible && (
+            <span className='text-xs text-neutral-10'>Quoted at Cash Out</span>
+          )}
+        </span>
+      </Cell>
+      <div className='col-span-3 flex items-center justify-end md:col-span-1'>
+        {position.cashOutEligible && <ExchangeCashOutButton position={position} />}
+      </div>
+    </div>
+  )
+}
+
 // Tap a combo to see every leg: its market, pick and odds.
 const ComboRow = ({ row }: { row: Extract<Row, { kind: 'combo' }> }) => {
   const { combo } = row
@@ -278,6 +348,8 @@ const PositionsTable = ({ rows }: { rows: Row[] }) => (
     {rows.map((row) =>
       row.kind === 'combo' ? (
         <ComboRow key={row.id} row={row} />
+      ) : row.kind === 'exchange' ? (
+        <ExchangeRow key={row.id} row={row} />
       ) : (
         <PositionRow key={row.id} row={row} />
       ),

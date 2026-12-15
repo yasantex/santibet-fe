@@ -7,7 +7,11 @@ import {
 } from '@hugeicons/core-free-icons'
 import { useState } from 'react'
 import { Button } from '../globals/Button'
-import { formatCurrency, toMajorUnits } from '../../utils/functions'
+import {
+  formatCurrency,
+  toMajorUnits,
+  waitingToMatchCash,
+} from '../../utils/functions'
 import useAccountSuspended from '../../hooks/useAccountSuspended'
 import { SUSPENDED_CTA_HINT } from '../../utils/constants'
 import type { PortfolioSummary } from '../../types/bet.types'
@@ -66,12 +70,14 @@ const PortfolioSummaryCards = ({
     })
   }
 
-  // Total Balance = free cash + the CASH staked on live bets, at its stake —
-  // what the user would have if every live bet were handed back. Bonus stakes
+  // Total Balance = free cash + the CASH staked on live bets, at its stake, +
+  // the cash held for Exchange orders nobody has matched yet — what the user
+  // would have if every bet and order were handed back. Bonus stakes
   // are left out: they came from bonus credit and are never cash.
   const cashStaked = openStake?.cash ?? 0
   const bonusStaked = openStake?.bonus ?? 0
-  const total = cash + cashStaked
+  const waiting = waitingToMatchCash(summary)
+  const total = cash + cashStaked + waiting
   // Combos are included by the API (won/lost exactly as History labels them).
   const net = summary ? toMajorUnits(summary.netPnl.amount) : 0
   const unrealized = summary ? toMajorUnits(summary.unrealizedPnl.amount) : 0
@@ -124,6 +130,11 @@ const PortfolioSummaryCards = ({
                 {summary.openPositions} open bet
                 {summary.openPositions === 1 ? '' : 's'} ·{' '}
                 {show(formatCurrency(cashStaked))} staked
+              </span>
+            )}
+            {openStake && waiting > 0 && (
+              <span className='text-xs text-neutral-10'>
+                {show(formatCurrency(waiting))} waiting to match
               </span>
             )}
             {bonusStaked > 0 && (

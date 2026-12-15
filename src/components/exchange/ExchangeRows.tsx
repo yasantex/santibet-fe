@@ -2,6 +2,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { Cancel01Icon } from '@hugeicons/core-free-icons'
 import MarketTitleLink from '../markets/MarketTitleLink'
 import ExchangeCashOutButton from './ExchangeCashOutButton'
+import BetKindBadge from '../bets/BetKindBadge'
 import { formatDate } from '../../utils/functions'
 import { outcomeLabelClass } from '../../utils/marketDisplay'
 import {
@@ -9,6 +10,9 @@ import {
   formatMinor,
   formatShareMinor,
   isOrderLive,
+  positionCostMinor,
+  positionReturnedMinor,
+  positionToWinMinor,
 } from '../../utils/exchange'
 import type {
   ExchangeOrder,
@@ -55,6 +59,7 @@ export const ExchangeOrderRow = ({
   marketTitle,
   onCancel,
   compact,
+  showKind,
 }: {
   order: ExchangeOrder
   outcomeLabel?: string
@@ -62,6 +67,8 @@ export const ExchangeOrderRow = ({
   onCancel?: (order: ExchangeOrder) => void
   /** In the market panel: no market title, tighter layout. */
   compact?: boolean
+  /** In a list with other kinds of bet: say it's an Exchange one. */
+  showKind?: boolean
 }) => {
   const badge = ORDER_STATUS_BADGE[order.status]
   const label = outcomeLabel ?? 'Outcome'
@@ -81,6 +88,7 @@ export const ExchangeOrderRow = ({
             <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${badge.className}`}>
               {badge.label}
             </span>
+            {showKind && <BetKindBadge kind='EXCHANGE' />}
             {order.funding === 'BONUS' && (
               <span className='rounded-full bg-success-bg px-2 py-0.5 text-xs font-medium text-success'>
                 Bonus
@@ -174,17 +182,22 @@ const POSITION_BADGE: Record<string, { label: string; className: string }> = {
 export const ExchangePositionRow = ({
   position,
   compact,
+  showKind,
+  date,
 }: {
   position: ExchangePosition
   compact?: boolean
+  /** In a list with other kinds of bet: say it's an Exchange one. */
+  showKind?: boolean
+  date?: string | null
 }) => {
   const badge =
     POSITION_BADGE[position.result ?? position.status] ?? POSITION_BADGE.OPEN
   const settled = position.result != null
+  const finished = position.status !== 'OPEN'
+  // Cost and average price cover the shares still held: none once all are sold.
+  const held = position.quantity > 0
   const bonusFunded = position.funding === 'BONUS'
-  // Exactly what settlement pays: on a bonus position the stake is already left
-  // out. Older servers only send the gross figure.
-  const toWinMinor = position.netIfWonMinor ?? position.grossEntitlementMinor
   return (
     <article
       className={`flex flex-col gap-2 ${compact ? 'rounded-lg border border-border p-3' : 'p-4'}`}
@@ -200,10 +213,11 @@ export const ExchangePositionRow = ({
             <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${badge.className}`}>
               {badge.label}
             </span>
+            {showKind && <BetKindBadge kind='EXCHANGE' />}
           </div>
           {!compact && (
             <MarketTitleLink
-              marketId={position.marketId}
+              marketId={position.betMarketId ?? position.marketId}
               settled={settled}
               className='mt-1 block max-w-md truncate text-left text-xs text-neutral-10'
             >
@@ -219,29 +233,35 @@ export const ExchangePositionRow = ({
       <div className='grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4'>
         <span className='text-neutral-10'>
           Shares{' '}
-          <span className='font-semibold text-black'>{position.quantity}</span>
+          <span className='font-semibold text-black'>
+            {held ? position.quantity : position.soldQuantity}
+          </span>
           {position.lockedQuantity > 0 && ` (${position.lockedQuantity} for sale)`}
         </span>
         <span className='text-neutral-10'>
           Avg{' '}
           <span className='font-semibold text-black'>
-            {formatShareMinor(position.averagePriceMinor)}
+            {held ? formatShareMinor(position.averagePriceMinor) : '-'}
           </span>
         </span>
         <span className='text-neutral-10'>
           Cost{' '}
           <span className='font-semibold text-black'>
-            {formatMinor(Number(position.costMinor) + Number(position.feesMinor))}
+            {held ? formatMinor(positionCostMinor(position)) : '-'}
           </span>
         </span>
         <span className='text-neutral-10'>
-          {settled ? 'Returned' : bonusFunded ? 'Profit if it wins' : 'To win'}{' '}
+          {finished ? 'Returned' : bonusFunded ? 'Profit if it wins' : 'To win'}{' '}
           <span className='font-semibold text-black'>
-            {formatMinor(settled ? (position.payoutMinor ?? 0) : toWinMinor)}
+            {formatMinor(
+              finished
+                ? positionReturnedMinor(position)
+                : positionToWinMinor(position),
+            )}
           </span>
         </span>
       </div>
-      {!settled && (
+      {!finished && (
         <p className='text-xs text-neutral-10'>
           {/* `netIfWonMinor` is exactly what settlement pays; older servers
               only send the gross figure. */}
@@ -268,6 +288,13 @@ export const ExchangePositionRow = ({
           .
         </p>
       )}
+      {settled && position.soldQuantity > 0 && (
+        <p className='text-xs text-neutral-10'>
+          Includes {formatMinor(position.soldNetMinor)} from{' '}
+          {position.soldQuantity} shares cashed out.
+        </p>
+      )}
+      {date && <p className='text-xs text-placeholder'>{formatDate(date)}</p>}
     </article>
   )
 }

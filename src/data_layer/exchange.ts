@@ -1,5 +1,7 @@
+import { useMemo } from 'react'
 import {
   keepPreviousData,
+  useQueries,
   useQuery,
   useQueryClient,
   useMutation,
@@ -14,6 +16,9 @@ import {
 import {
   BET_PORTFOLIO_KEY,
   BONUS_KEY,
+  EXCHANGE_ORDERS_KEY,
+  EXCHANGE_POSITIONS_KEY,
+  SPORTS_EXCHANGE_ORDERS_KEY,
   WALLET_BALANCE_KEY,
   WALLET_TRANSACTIONS_KEY,
 } from './queryKeys'
@@ -26,6 +31,7 @@ import type {
   ExchangeOrderListResponse,
   ExchangeOrderQuote,
   ExchangeOrderQuotePayload,
+  ExchangePosition,
   ExchangePositionListResponse,
   PlaceExchangeOrderPayload,
 } from '../types/exchange.types'
@@ -37,8 +43,6 @@ import type {
  */
 
 export const EXCHANGE_MARKET_KEY = ['exchange-market']
-export const EXCHANGE_ORDERS_KEY = ['exchange-orders']
-export const EXCHANGE_POSITIONS_KEY = ['exchange-positions']
 const EXCHANGE_CASH_OUT_KEY = ['exchange-cash-out']
 
 // The book moves as other customers trade; keep the ladder close to live.
@@ -47,6 +51,7 @@ export const EXCHANGE_BOOK_POLL_MS = 5000
 const invalidateAfterExchangeTrade = (qc: ReturnType<typeof useQueryClient>) => {
   qc.invalidateQueries({ queryKey: EXCHANGE_MARKET_KEY })
   qc.invalidateQueries({ queryKey: EXCHANGE_ORDERS_KEY })
+  qc.invalidateQueries({ queryKey: SPORTS_EXCHANGE_ORDERS_KEY })
   qc.invalidateQueries({ queryKey: EXCHANGE_POSITIONS_KEY })
   qc.invalidateQueries({ queryKey: EXCHANGE_CASH_OUT_KEY })
   qc.invalidateQueries({ queryKey: BET_PORTFOLIO_KEY })
@@ -102,6 +107,79 @@ export const useExchangeMarkets = (
     refetchInterval: refetchMs,
   })
 }
+
+const MARKETS_PER_REQUEST = 50
+
+export type ExchangeNames = {
+  market: (marketId: string) => string | undefined
+  outcome: (outcomeId: string) => string | undefined
+  /** The market is settled or voided, so its page is gone. */
+  finished: (marketId: string) => boolean
+}
+
+/**
+ * Names for orders, which carry ids only: from the player's positions, else
+ * from the markets' own views.
+ */
+export const useExchangeNames = (
+  orders: ExchangeOrder[],
+  positions: ExchangePosition[],
+): ExchangeNames => {
+  const requests = useMemo(() => {
+    const known = new Set(positions.map((p) => p.marketId))
+    const ids = [...new Set(orders.map((o) => o.marketId))].filter(
+      (id) => !known.has(id),
+    )
+    return Array.from(
+      { length: Math.ceil(ids.length / MARKETS_PER_REQUEST) },
+      (_, i) =>
+        ids.slice(i * MARKETS_PER_REQUEST, (i + 1) * MARKETS_PER_REQUEST).join(','),
+    )
+  }, [orders, positions])
+  const views = useQueries({
+    queries: requests.map((ids) => ({
+      queryKey: [...EXCHANGE_MARKET_KEY, 'list', ids],
+      queryFn: async () =>
+        (
+          await apiClient.get<ExchangeMarketListResponse>('/exchange/markets', {
+            params: { ids },
+          })
+        ).data.data,
+      staleTime: 30_000,
+      // Keeps the names on screen while a longer list of ids loads.
+      placeholderData: keepPreviousData,
+    })),
+    combine: combineViews,
+  })
+  return useMemo(() => {
+    const markets = new Map<string, string>()
+    const outcomes = new Map<string, string>()
+    const finished = new Set<string>()
+    views.forEach((v) => {
+      markets.set(v.marketId, v.title)
+      if (v.state === 'RESOLVED' || v.state === 'VOIDED') finished.add(v.marketId)
+      // A closed market has no indicative prices; its reference still has labels.
+      ;[
+        ...(v.reference?.original?.probabilities ?? []),
+        ...(v.indicative ?? []),
+        ...(v.book?.outcomes ?? []),
+      ].forEach((o) => outcomes.set(o.outcomeId, o.label))
+    })
+    positions.forEach((p) => {
+      markets.set(p.marketId, p.marketTitle)
+      outcomes.set(p.outcomeId, p.outcomeLabel)
+      if (p.status === 'SETTLED' || p.status === 'VOIDED') finished.add(p.marketId)
+    })
+    return {
+      market: (id) => markets.get(id),
+      outcome: (id) => outcomes.get(id),
+      finished: (id) => finished.has(id),
+    }
+  }, [views, positions])
+}
+
+const combineViews = (results: { data?: ExchangeMarket[] }[]) =>
+  results.flatMap((r) => r.data ?? [])
 
 export type ExchangeOrderFilter = 'live' | 'ended' | 'all'
 
