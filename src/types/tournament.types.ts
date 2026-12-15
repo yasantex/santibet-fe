@@ -1,7 +1,8 @@
 /**
  * Tournaments (backend `feat/tournaments`, handoff updated 11 Dec 2026): a
  * free-to-play competition on real SantiBet markets. Players stake free
- * credits on questions; the board ranks net winnings (credits won − staked).
+ * credits on questions, which are live SantiBet markets (most popular first,
+ * backend PR #464, 15 Dec 2026); the board ranks net winnings (credits won − staked).
  *
  * Credits are whole numbers. Money (prizes) is kobo, sent as strings.
  * Every list comes back as `{ data: [...] }`.
@@ -27,8 +28,6 @@ export interface TournamentSummary {
   balance: number | null
   startedAt: string | null
   stoppedAt: string | null
-  /** When the next questions are added. */
-  nextDropAt: string | null
 }
 
 export type TopUpEvery = 'DAILY' | 'WEEKLY'
@@ -77,7 +76,6 @@ export interface TournamentDetail
   slug: string
   name: string
   status: TournamentStatus
-  nextDropAt: string | null
   rules: TournamentRules
   prizes: TournamentPrize[]
   players: number
@@ -107,9 +105,15 @@ export interface QuestionPick {
 }
 
 export interface TournamentQuestion {
+  /**
+   * Equals `marketId` until someone picks on the market, then becomes the
+   * question's own id, so it can change while the player is looking at it.
+   * Key, cache and track by `marketId` instead.
+   */
   id: string
-  /** The real market: "Back this with real money" links to it. */
+  /** The stable key. The real market: "Back this with real money" links to it. */
   marketId: string
+  /** Already includes the match name, e.g. "Wrexham vs Blackburn: Match Winner". */
   title: string
   status: QuestionStatus
   opensAt: string
@@ -119,6 +123,23 @@ export interface TournamentQuestion {
   outcomes: QuestionOutcome[]
   myPick: QuestionPick | null
   winningOutcomeId: string | null
+}
+
+/** A filter chip on the Open tab. `id: null` is "Other" and can't be filtered. */
+export interface QuestionCategoryCount {
+  id: string | null
+  name: string
+  count: number
+}
+
+/** `GET /tournaments/:slug/questions?status=&limit=&offset=&categoryId=`. */
+export interface QuestionsPage {
+  data: TournamentQuestion[]
+  total: number
+  /** Send back as `offset` for the next page; null when there are no more. */
+  nextOffset: number | null
+  /** Open tab only; empty on the other two. */
+  categories: QuestionCategoryCount[]
 }
 
 /** `GET /tournaments/:slug/picks` item. */
