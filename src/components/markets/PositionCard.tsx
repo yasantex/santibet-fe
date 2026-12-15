@@ -1,158 +1,230 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router'
-import { isAxiosError } from 'axios'
-import ModalComponent from '../globals/ModalComponent'
-import { Button } from '../globals/Button'
+import ShareBetButton from './ShareBetButton'
+import CashOutButton from './CashOutButton'
+import BonusBetBadge from '../bonus/BonusBetBadge'
+import MarketTitleLink from './MarketTitleLink'
+import BetMatchTracker from '../match-centre/BetMatchTracker'
 import { useMarket } from '../../data_layer/markets'
-import { useCashOut } from '../../data_layer/bets'
-import { formatCurrency } from '../../utils/functions'
-import { showSuccessToast, showWarningToast } from '../../utils/toastUtils'
+import {
+  formatCurrency,
+  formatDate,
+  formatSharePrice,
+  isBonusPosition,
+  isPoolPosition,
+  openPositionMark,
+  toMajorUnits,
+} from '../../utils/functions'
+import { CARD_HOVER_SOFT, outcomeLabelClass } from '../../utils/marketDisplay'
 import type { BetPosition } from '../../types/bet.types'
 
-const PositionCard = ({ position }: { position: BetPosition }) => {
-  const navigate = useNavigate()
-  const { data: market } = useMarket(position.marketId)
-  const { mutateAsync: cashOut, isPending } = useCashOut(position.id)
-  const [confirmOpen, setConfirmOpen] = useState(false)
+type PositionCardProps = {
+  position: BetPosition
+  /** Show the Share button (only on the Open tab). */
+  shareable?: boolean
+}
 
-  const outcome = market?.outcomes.find((o) => o.id === position.outcomeId)
-  const isYes = market?.yes?.id === position.outcomeId
-  const shares = Number(position.shares) || 0
+const Chip = ({ label, value }: { label: string; value: string }) => (
+  <div className='flex items-center gap-1.5 rounded-md bg-surface-hover px-3 py-1.5'>
+    <span className='shrink-0 text-xs text-black/60'>{label}</span>
+    <span className='font-bold text-black'>{value}</span>
+  </div>
+)
+
+const PositionCard = ({ position, shareable = false }: PositionCardProps) => {
+  // The API now embeds a market summary; only fetch when it's absent.
+  const { data: market } = useMarket(
+    position?.market ? undefined : position?.marketId,
+  )
+
+  // A sports market's title is only its type ("Match Winner"); lead with the fixture.
+  const marketTitle = position?.market?.title ?? market?.title ?? 'Loading market…'
+  const title = position?.market?.eventTitle
+    ? `${position.market.eventTitle} · ${marketTitle}`
+    : marketTitle
+  const outcome = market?.outcomes.find((o) => o.id === position?.outcomeId)
+  const outcomeLabel = position?.outcomeLabel ?? outcome?.label ?? ''
+  const shares = Number(position.shares) || 0 // ₦1-unit count (money math)
+  // ₦100-contract count for display; backend `contracts` preferred, else ÷100.
+  const contracts =
+    position?.contracts != null ? Number(position?.contracts) : shares / 100
   const avgPrice = Number(position.avgPrice) || 0
-  const staked = shares * avgPrice
-  const value = Number(position.currentValue.amount) || 0
-  const pnl = value - staked
-  const isProfit = pnl >= 0
+  const currentPrice = Number(position.currentPrice) || 0
+  const currency = position?.stake?.currency ?? position?.currentValue?.currency
   const isOpen = position.status === 'OPEN'
+  const result = position.result ?? null
+  // Pool (parimutuel) positions have no share price and no live value.
+  const pool = isPoolPosition(position)
 
-  const handleCashOut = async () => {
-    try {
-      await cashOut()
-      showSuccessToast('Position cashed out')
-      setConfirmOpen(false)
-    } catch (error) {
-      if (isAxiosError(error)) {
-        showWarningToast(error.response?.data?.message ?? 'Cash out failed')
-      } else {
-        showWarningToast('Cash out failed')
-      }
-    }
-  }
+  // OPEN positions mark-to-market against currentValue/unrealizedPnl (null on
+  // an unvalued pool position); once SETTLED/CLOSED, currentValue goes null
+  // and realizedPnl is the source of truth.
+  const { staked, value, pnl: openPnl, estPayout } = openPositionMark(position)
+  const unvalued = isOpen && value == null
+  const pnl = isOpen
+    ? (openPnl ?? 0)
+    : position.realizedPnl
+      ? toMajorUnits(position.realizedPnl.amount)
+      : 0
+  const isProfit = pnl >= 0
+  // Profit or loss from part cash-outs of a still-open position.
+  const soldPnl =
+    isOpen && position.realizedPnl ? toMajorUnits(position.realizedPnl.amount) : 0
+  // Amount actually returned to the user for a settled/closed position.
+  const payout = staked + pnl
+
+  const statusMeta = isOpen
+    ? { label: 'In progress', className: 'bg-warning/10 text-warning' }
+    : result === 'WON'
+      ? { label: 'Won', className: 'bg-surface-success text-success' }
+      : result === 'LOST'
+        ? { label: 'Lost', className: 'bg-surface-error text-error' }
+        : result === 'CASHED_OUT'
+          ? { label: 'Cashed out', className: 'bg-surface-hover text-black' }
+          : result === 'VOID'
+            ? { label: 'Void · refunded', className: 'bg-surface-hover text-black' }
+            : {
+                label: position.status.toLowerCase(),
+                className: 'bg-surface-hover text-black',
+              }
 
   return (
-    <div className='flex flex-col gap-4 rounded-lg bg-card p-4'>
-      <div className='flex items-center justify-between'>
-        <span className='w-fit rounded-full bg-surface-hover px-2.5 py-0.5 text-xs font-semibold capitalize text-black'>
-          {position.status.toLowerCase()}
-        </span>
-        <span
-          className={`rounded-full px-2.5 py-0.5 text-xs font-bold uppercase ${
-            isYes ? 'text-success' : 'text-error'
-          }`}
-        >
-          {outcome?.label ?? (isYes ? 'YES' : 'NO')}
-        </span>
-      </div>
+    <div className={`flex flex-col gap-3 rounded-lg bg-card p-4 ${CARD_HOVER_SOFT}`}>
+      <section className='flex flex-col items-start justify-between gap-2.5 md:flex-row md:items-center'>
+        <main className='flex flex-col gap-2.5'>
+          <div className='flex items-center'>
+            <span
+              className={`w-fit shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${statusMeta.className}`}
+            >
+              {statusMeta.label}
+            </span>
+            {outcomeLabel && (
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-xs font-bold uppercase ${outcomeLabelClass(outcomeLabel)}`}
+              >
+                {outcomeLabel}
+              </span>
+            )}
+            {isBonusPosition(position) && <BonusBetBadge />}
+          </div>
 
-      <button
-        type='button'
-        onClick={() => navigate(`/markets/${position.marketId}`)}
-        className='h-12 text-left text-sm font-semibold text-black hover:underline'
-      >
-        {market?.title ?? 'Loading market…'}
-      </button>
+          {/* Won, lost or void = the market settled. A cashed-out position's
+              market is usually still open, so it keeps its link. */}
+          <MarketTitleLink
+            marketId={position.marketId}
+            marketStatus={position.market?.status}
+            settled={result === 'WON' || result === 'LOST' || result === 'VOID'}
+            className='line-clamp-2 text-left text-sm font-semibold text-black'
+          >
+            {title}
+          </MarketTitleLink>
+        </main>
+        {!pool && (
+          <div className='flex flex-wrap items-center gap-2 text-sm'>
+            <Chip label='Your pick @' value={formatSharePrice(avgPrice)} />
+            {isOpen && currentPrice > 0 && (
+              <Chip label='Now' value={formatSharePrice(currentPrice)} />
+            )}
+            <Chip
+              label='Shares'
+              value={contracts.toLocaleString(undefined, {
+                maximumFractionDigits: 2,
+              })}
+            />
+          </div>
+        )}
+      </section>
 
-      <div className='grid grid-cols-2 gap-2 text-sm'>
-        <div className='flex flex-col rounded-md bg-surface-hover px-3 py-2'>
-          <span className='text-xs text-black/60'>Avg price</span>
-          <span className='font-bold text-black'>
-            {Math.round(avgPrice * 100)}¢
+      {isOpen && position.market?.matchCentre && position.market.eventId && (
+        <BetMatchTracker
+          eventId={position.market.eventId}
+          liveState={position.market.liveState}
+        />
+      )}
+
+      <div className='flex flex-wrap items-center justify-between gap-2 text-xs text-placeholder'>
+        <span>Staked {formatCurrency(String(staked), currency)}</span>
+        {unvalued ? (
+          <span>
+            Est. payout if it wins{' '}
+            <span className='text-sm font-bold text-black'>
+              {formatCurrency(String(estPayout ?? 0), currency)}
+            </span>
           </span>
-        </div>
-        <div className='flex flex-col rounded-md bg-surface-hover px-3 py-2'>
-          <span className='text-xs text-black/60'>Shares</span>
-          <span className='font-bold text-black'>
-            {shares.toLocaleString(undefined, { maximumFractionDigits: 2 })}
-          </span>
-        </div>
-      </div>
-
-      <div className='flex items-center justify-between text-xs text-placeholder'>
-        <span>
-          Staked{' '}
-          {formatCurrency(String(staked), position.currentValue.currency)}
-        </span>
-        <span>
-          Value{' '}
-          {formatCurrency(
-            position.currentValue.amount,
-            position.currentValue.currency,
-          )}
-        </span>
-      </div>
-
-      <div className='flex items-center justify-between'>
-        <span
-          className={`text-sm font-bold ${isProfit ? 'text-success' : 'text-error'}`}
-        >
-          {isProfit ? '+' : '-'}
-          {formatCurrency(
-            String(Math.abs(pnl)),
-            position.currentValue.currency,
-          )}
-        </span>
-        {isOpen && (
-          <Button
-            type='button'
-            text='Cash out'
-            variation='plain'
-            size='small'
-            className='w-fit!'
-            onClick={() => setConfirmOpen(true)}
-          />
+        ) : (
+          <div className='flex items-center gap-2.5'>
+            <span>
+              {isOpen ? 'Cash Out Value' : 'Payout'}{' '}
+              {formatCurrency(String(isOpen ? (value ?? 0) : payout), currency)}
+            </span>
+            <span
+              className={`text-sm font-bold ${isProfit ? 'text-success' : 'text-error'}`}
+            >
+              {isOpen && 'Live P/L '}
+              {isProfit ? '+' : '-'}
+              {formatCurrency(String(Math.abs(pnl)), currency)}
+            </span>
+          </div>
         )}
       </div>
 
-      <ModalComponent
-        open={confirmOpen}
-        handleClose={() => setConfirmOpen(false)}
-        title='Cash out position'
-        className='max-w-100! w-[90%]!'
-      >
-        <div className='flex flex-col gap-4'>
-          <p className='text-sm text-neutral-10'>
-            Cash out your position in{' '}
-            <span className='font-semibold text-black'>{market?.title}</span> at
-            its current value of{' '}
-            <span className='font-semibold text-black'>
-              {formatCurrency(
-                position.currentValue.amount,
-                position.currentValue.currency,
-              )}
+      {isOpen && !pool && estPayout != null && (
+        <p className='text-xs text-neutral-10'>
+          Pays{' '}
+          <span className='font-semibold text-black'>
+            {formatCurrency(estPayout, currency)}
+          </span>{' '}
+          if {outcomeLabel || 'it'} wins
+        </p>
+      )}
+      {/* After a part cash-out the position stays open; realizedPnl holds
+          what the sold shares made. */}
+      {isOpen && soldPnl !== 0 && (
+        <p className='text-xs text-neutral-10'>
+          Already cashed out:{' '}
+          <span
+            className={`font-semibold ${soldPnl > 0 ? 'text-success' : 'text-error'}`}
+          >
+            {soldPnl > 0 ? '+' : '-'}
+            {formatCurrency(Math.abs(soldPnl), currency)}
+          </span>
+        </p>
+      )}
+      {!isOpen && position.settledAt && (
+        <p className='text-xs text-placeholder'>
+          {result === 'CASHED_OUT' ? 'Cashed out' : 'Settled'}{' '}
+          {formatDate(position.settledAt)}
+        </p>
+      )}
+
+      {(isOpen || shareable) && (
+        <div className='flex items-center justify-between'>
+          {isOpen && isBonusPosition(position) ? (
+            // Bonus positions settle on the market only — no cash-out.
+            <span className='text-xs text-neutral-10'>
+              Bonus bets can’t be cashed out
             </span>
-            ?
-          </p>
-          <div className='flex gap-3'>
-            <Button
-              type='button'
-              text='Cancel'
+          ) : isOpen ? (
+            <CashOutButton
+              position={position}
+              title={title}
+              outcomeLabel={outcomeLabel}
               variation='plain'
-              size='large'
-              className='w-full'
-              onClick={() => setConfirmOpen(false)}
+              size='small'
             />
-            <Button
-              type='button'
-              text='Cash out'
-              variation='primary'
-              size='large'
-              className='w-full'
-              loading={isPending}
-              onClick={handleCashOut}
+          ) : (
+            <span />
+          )}
+          {shareable && (
+            <ShareBetButton
+              marketId={position.marketId}
+              outcomeId={position.outcomeId}
+              title={title}
+              outcomeLabel={outcomeLabel}
+              price={pool ? undefined : formatSharePrice(avgPrice)}
+              stake={formatCurrency(String(staked), currency)}
             />
-          </div>
+          )}
         </div>
-      </ModalComponent>
+      )}
     </div>
   )
 }

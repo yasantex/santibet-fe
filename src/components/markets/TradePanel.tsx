@@ -1,209 +1,194 @@
-import { useMemo, useState } from 'react'
-
-import type { MarketOutcome } from './MarketOutcomesList'
-import { Button } from '../globals/Button'
-import { FormSwitch } from '../globals/FormSwitch'
+import { useState } from 'react'
+import OrderForm, { type PlacedOrder } from './OrderForm'
+import PredictionSuccessModal from './PredictionSuccessModal'
+import TradeModal, { type TradeSide } from './TradeModal'
+import { MarketPositionRow } from './SellPanel'
+import ExchangePanel from '../exchange/ExchangePanel'
+import HouseSlip from '../house/HouseSlip'
+import SportsExchangeSlip from '../house/SportsExchangeSlip'
+import type { BookMode } from '../exchange/BookModeCards'
+import { useMarketPositions } from '../../data_layer/bets'
+import { BOOK_POLL_MS } from '../../data_layer/house'
+import useMarketBooks from '../../hooks/useMarketBooks'
+import type { UiMarket, UiOutcome } from '../../types/market.types'
+import type { BackLay } from '../../types/house.types'
+import BetKindBadge from '../bets/BetKindBadge'
+import { BET_KIND_HINT } from '../../utils/betKind'
 
 interface TradePanelProps {
-  marketTitle: string
-  activeOutcome: MarketOutcome
-  outcomes: MarketOutcome[]
-  onOutcomeChange: (outcome: MarketOutcome) => void
-  cashBalance: number
-  isSubmitting?: boolean
-  onSubmit: (payload: {
-    action: 'buy' | 'sell'
-    type: 'limit' | 'market'
-    outcomeId: string
-    size: number
-    price: number
-  }) => Promise<void> | void
+  market: UiMarket
+  selectedOutcome?: UiOutcome
+  onSelectOutcome: (outcome: UiOutcome) => void
+  /** Names the question and the result this market stands for, e.g.
+   *  "Match Winner" / "Al Ain FC", in place of the market's own question
+   *  (see OrderForm's `pickLabel`). Yes/No still picks the side. */
+  pick?: { heading: string; label: string }
+  /** Which book to bet on, picked with the page's mode cards. Falls back to
+   *  the market's first mode when it doesn't have that book. */
+  book?: BookMode
+  /** Sports Exchange: back or lay, when the page's table picks it. */
+  exchangeSide?: BackLay
+  onExchangeSide?: (side: BackLay) => void
 }
 
-const quickAmounts = [500, 2_500, 5_000, 10_000]
-
+/**
+ * The prediction panel on a market. Positions already held here sit at the
+ * top with their live value and a cash-out; the buy/sell screen (TradeModal)
+ * is offered after a prediction is placed.
+ */
 const TradePanel = ({
-  marketTitle,
-  activeOutcome,
-  outcomes,
-  onOutcomeChange,
-  cashBalance,
-  isSubmitting = false,
-  onSubmit,
+  market,
+  selectedOutcome,
+  onSelectOutcome,
+  pick,
+  book,
+  exchangeSide,
+  onExchangeSide,
 }: TradePanelProps) => {
-  const [side, setSide] = useState<'buy' | 'sell'>('buy')
-  const [orderType, setOrderType] = useState<'limit' | 'market'>('market')
-  const [amount, setAmount] = useState(0)
-  const [limitPrice, setLimitPrice] = useState(activeOutcome.price)
-  const [fillPolicy, setFillPolicy] = useState(false)
+  const { house, sportsExchange, legacyExchange, modes, closed, predictionKind } =
+    useMarketBooks(market.id, {
+      refetchMs: BOOK_POLL_MS,
+      betTypes: market.betTypes,
+    })
+  const activeBook: BookMode = book && modes.includes(book) ? book : modes[0]
+  const [ownSide, setOwnSide] = useState<BackLay>('BACK')
+  const side = exchangeSide ?? ownSide
+  const [placed, setPlaced] = useState<PlacedOrder | null>(null)
+  const [trade, setTrade] = useState<{
+    side: TradeSide
+    outcome?: UiOutcome
+  } | null>(null)
+  const { positions } = useMarketPositions(market.id)
 
-  const odds = activeOutcome.priceCents
-  const orderPrice = orderType === 'limit' ? limitPrice : activeOutcome.price
+  const outcome = selectedOutcome ?? market.yes ?? market.outcomes[0]
 
-  const toWin = useMemo(() => {
-    if (!amount || !orderPrice) return 0
-    return (amount / orderPrice) - amount
-  }, [amount, orderPrice])
+  const openTradeFromSuccess = () => {
+    const tradedOutcome = market.outcomes.find(
+      (o) => o.id === placed?.bet.outcomeId,
+    )
+    setPlaced(null)
+    setTrade({ side: 'buy', outcome: tradedOutcome })
+  }
+
+  const selectById = (id: string) => {
+    const o = market.outcomes.find((x) => x.id === id)
+    if (o) onSelectOutcome(o)
+  }
+
+  // `betTypes` is empty: the market takes no new bets.
+  if (closed) {
+    return (
+      <div className='flex flex-col gap-1 rounded-2xl border border-border bg-card p-4'>
+        <p className='text-sm font-bold text-black'>{pick?.heading ?? market.title}</p>
+        <p className='text-sm text-neutral-10'>This market isn’t taking new bets.</p>
+      </div>
+    )
+  }
+
+  // vs SantiBet: quoted fixed-odds bets (the legacy slip refuses these).
+  if (activeBook === 'house' && house) {
+    return (
+      <HouseSlip
+        market={market}
+        book={house}
+        pickLabel={pick?.label}
+        selectedOutcomeId={outcome?.id}
+        onSelectOutcome={selectById}
+      />
+    )
+  }
+
+  // The Exchange slips are their own cards (Bet slip / My bets).
+  if (activeBook === 'exchange' && sportsExchange) {
+    return (
+      <SportsExchangeSlip
+        market={market}
+        book={sportsExchange}
+        selectedOutcomeId={outcome?.id}
+        side={side}
+        onSelect={(id, s) => {
+          selectById(id)
+          setOwnSide(s)
+          onExchangeSide?.(s)
+        }}
+      />
+    )
+  }
+  if (activeBook === 'exchange' && legacyExchange) {
+    return (
+      <ExchangePanel
+        market={market}
+        exchange={legacyExchange}
+        pickLabel={pick?.label}
+        // Bonus only on share markets with no bookId.
+        bonusAllowed={!house && !sportsExchange}
+        selectedOutcomeId={outcome?.id}
+        onSelectOutcome={selectById}
+      />
+    )
+  }
 
   return (
-    <aside className='flex h-fit flex-col gap-4 rounded-lg bg-card p-4 lg:sticky lg:top-20'>
+    <div className='flex flex-col gap-4 rounded-2xl border border-border bg-card p-4'>
       <div>
-        <p className='text-xs text-placeholder'>{marketTitle}</p>
-        <p className='text-base font-bold text-black'>{activeOutcome.label}</p>
+        <p className='text-sm font-bold text-black'>
+          {pick?.heading ?? market.title}
+        </p>
+        <p className='text-sm font-semibold text-black'>
+          {pick?.label ?? outcome?.label ?? '-'}
+        </p>
+        {/* Pool or fixed odds, from the market's betTypes. */}
+        {predictionKind && (
+          <div className='mt-2 flex flex-wrap items-center gap-2'>
+            <BetKindBadge kind={predictionKind} />
+            <span className='text-xs text-neutral-10'>
+              {predictionKind === 'POOL'
+                ? 'Odds change until the market closes.'
+                : BET_KIND_HINT[predictionKind]}
+            </span>
+          </div>
+        )}
       </div>
 
-      <div className='flex items-center gap-2'>
-        <div className='flex flex-1 rounded-lg bg-border/30 p-1'>
-          {(['buy', 'sell'] as const).map((tab) => (
-            <button
-              key={tab}
-              type='button'
-              onClick={() => setSide(tab)}
-              className={`flex-1 rounded-md py-1.5 text-sm font-semibold capitalize transition-colors ${
-                side === tab ? 'bg-card text-black shadow-sm' : 'text-neutral-10'
-              }`}
-            >
-              {tab}
-            </button>
+      {positions.length > 0 && (
+        <section className='flex flex-col gap-2'>
+          <span className='text-xs font-semibold text-neutral-10 uppercase'>
+            Your {positions.length === 1 ? 'position' : 'positions'}
+          </span>
+          {positions.map((position) => (
+            <MarketPositionRow
+              key={position.id}
+              position={position}
+              market={market}
+            />
           ))}
-        </div>
-        <select
-          aria-label='Order type'
-          value={orderType}
-          onChange={(event) => setOrderType(event.target.value as 'limit' | 'market')}
-          className='shrink-0 rounded-lg border border-border bg-card px-3 py-2 text-sm font-semibold text-black outline-none'
-        >
-          <option value='market'>Market</option>
-          <option value='limit'>Limit</option>
-        </select>
-      </div>
-
-      <div className={`grid gap-2 ${outcomes.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
-        {outcomes.map((outcome) => {
-          const isActive = outcome.id === activeOutcome.id
-          const tone =
-            outcome.tone === 'success'
-              ? isActive
-                ? 'bg-success text-black'
-                : 'bg-market-success text-success'
-              : outcome.tone === 'error'
-                ? isActive
-                  ? 'bg-error text-white'
-                  : 'bg-market-error text-error'
-                : isActive
-                  ? 'bg-border text-black'
-                  : 'bg-border/30 text-neutral-10'
-
-          return (
-            <button
-              key={outcome.id}
-              type='button'
-              onClick={() => {
-                onOutcomeChange(outcome)
-                setLimitPrice(outcome.price)
-              }}
-              className={`flex gap-2.5 justify-center items-center cursor-pointer rounded-lg px-3 py-2.5 text-sm font-bold transition-colors ${tone}`}
-            >
-              <span>{outcome.code}</span>
-              <span>₦{outcome.price.toLocaleString('en-NG', { maximumFractionDigits: 4 })}</span>
-            </button>
-          )
-        })}
-      </div>
-
-      <div>
-        <div className='mb-1.5 flex items-center justify-between text-sm'>
-          <span className='text-neutral-10'>Amount</span>
-          <span className='text-placeholder'>Cash: ₦{cashBalance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}</span>
-        </div>
-        <div className='flex items-baseline gap-1 border-b border-border pb-2'>
-          <span className='text-2xl font-bold text-neutral-10'>₦</span>
-          <input
-            type='number'
-            min={0}
-            value={amount || ''}
-            onChange={(e) => setAmount(Number(e.target.value))}
-            placeholder='0.00'
-            className='w-full bg-transparent text-3xl font-bold text-black outline-none placeholder:text-neutral-10'
-          />
-        </div>
-        <div className='mt-2.5 flex items-center gap-2'>
-          {quickAmounts.map((value) => (
-            <button
-              key={value}
-              type='button'
-              onClick={() => setAmount((prev) => prev + value)}
-              className='rounded-full bg-border cursor-pointer px-3 py-1 text-xs font-semibold text-neutral-10 hover:text-black'
-            >
-              +₦{value.toLocaleString('en-NG')}
-            </button>
-          ))}
-          <button
-            type='button'
-            onClick={() => setAmount(cashBalance)}
-            className='ml-auto text-xs font-bold text-black underline'
-          >
-            MAX
-          </button>
-        </div>
-      </div>
-
-      {orderType === 'limit' && (
-        <label className='flex flex-col gap-1.5 text-sm text-neutral-10'>
-          Limit price (₦)
-          <input
-            type='number'
-            min={0}
-            step='any'
-            value={limitPrice}
-            onChange={(event) => setLimitPrice(Number(event.target.value))}
-            className='rounded-lg border border-border bg-transparent px-3 py-2 text-base font-semibold text-black outline-none'
-          />
-        </label>
+        </section>
       )}
 
-      <div className='flex items-center justify-between'>
-        <span className='text-sm text-neutral-10'>Fill policy</span>
-        <FormSwitch
-          checked={fillPolicy}
-          onChange={(checked) => setFillPolicy(Boolean(checked))}
-        />
-      </div>
-
-      <div className='flex flex-col gap-2 text-sm'>
-        <div className='flex items-center justify-between'>
-          <span className='text-neutral-10'>Average price:</span>
-          <span className='font-semibold text-black'>₦{orderPrice.toLocaleString('en-NG', { maximumFractionDigits: 4 })}</span>
-        </div>
-        <div className='flex items-center justify-between'>
-          <span className='text-neutral-10'>Odds:</span>
-          <span className='font-semibold text-black'>{odds}%</span>
-        </div>
-        <div className='flex items-center justify-between'>
-          <span className='text-neutral-10'>To win:</span>
-          <span className='font-bold text-black'>₦{toWin.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-        </div>
-      </div>
-
-      <Button
-        type='button'
-        size='large'
-        text={amount > 0 ? `${side === 'buy' ? 'Buy' : 'Sell'} ${activeOutcome.code}` : 'Enter amount'}
-        disabled={amount <= 0 || orderPrice <= 0 || isSubmitting}
-        onClick={() => {
-          const price = orderPrice
-          if (!price) return
-          void onSubmit({
-            action: side,
-            type: orderType,
-            outcomeId: activeOutcome.id,
-            size: amount / price,
-            price,
-          })
-        }}
-        className='w-full!'
+      <OrderForm
+        market={market}
+        outcome={outcome}
+        onSelectOutcome={onSelectOutcome}
+        onPlaced={setPlaced}
+        pickLabel={pick?.label}
       />
-    </aside>
+
+      <PredictionSuccessModal
+        order={placed}
+        market={market}
+        onClose={() => setPlaced(null)}
+        onTrade={openTradeFromSuccess}
+      />
+      {trade && (
+        <TradeModal
+          open
+          onClose={() => setTrade(null)}
+          market={market}
+          initialOutcome={trade.outcome}
+          initialSide={trade.side}
+        />
+      )}
+    </div>
   )
 }
 

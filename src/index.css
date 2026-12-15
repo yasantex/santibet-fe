@@ -1,16 +1,66 @@
-@import url('https://fonts.googleapis.com/css2?family=Sora:wght@100..800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@100..900&display=swap');
 @import 'tailwindcss';
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 * {
+  scrollbar-width: thin;
   box-sizing: border-box;
+  scrollbar-color: transparent transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999px;
+}
+
+/* The page's own scrollbar stays visible; inner scroll areas only reveal
+   theirs while scrolling. */
+html {
+  scrollbar-color: rgb(156 163 175) transparent;
+}
+
+html::-webkit-scrollbar-thumb {
+  background: rgb(156 163 175);
+}
+
+html::-webkit-scrollbar-thumb:hover {
+  background: rgb(107 114 128);
+}
+
+html.is-scrolling * {
+  scrollbar-color: rgb(156 163 175) transparent;
+}
+
+html.is-scrolling *::-webkit-scrollbar-thumb {
+  background: rgb(156 163 175);
+}
+
+html.is-scrolling *::-webkit-scrollbar-thumb:hover {
+  background: rgb(107 114 128);
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: 'Sora', sans-serif;
+  font-family: 'Outfit', sans-serif;
+}
+
+@media screen and (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
 
 @theme {
@@ -21,27 +71,32 @@ body {
   --color-surface-base: #ddf1e4;
   --color-black: #000000;
   --color-text-black: #000000;
-  --color-neutral-10: #9aa09c;
-  --font-sora: 'Sora', sans-serif;
+  /* Light-theme text colours clear WCAG AA (4.5:1) on white AND on the grey
+     card surface (#e4e5e3) and pastel tints (SB-049). The old values were
+     #7F7F7F 3.2:1, #22c55e 1.8:1, #ff6347 2.3:1 and #ff8000 2.0:1 on cards.
+     Dark mode keeps its own values (see .dark). */
+  --color-neutral-10: #5f6360;
+  --font-outfit: 'Outfit', sans-serif;
   --background: #ffffff;
-  --color-error: #ef4444;
-  --color-error-bg: #ffeded;
-  --color-surface-error: #fff2f2;
-  --color-border-error: #ff2e2e;
+  --color-error: #c0261a;
+  --color-error-bg: #fff0ed;
+  --color-surface-error: #fff0ed;
+  --color-border-error: #c0261a;
   --color-border: #e4e5e3;
   --color-hover: #eaeaea;
   --color-surface-hover: #9aa09c;
-  --color-success: #238b45;
+  --color-success: #14703a;
   --color-surface-success: #eefcf3;
   --color-brand-green: #c6f135;
   --color-card: #e4e5e3;
-  --color-warning: #ff8000;
+  --color-warning: #a34a08;
   --color-success-bg: #eefcf3;
-    --color-error-bg: #ffeded;
+  --color-error-bg: #fff0ed;
   --color-glass: #e4e5e3;
-  --color-placeholder: #6b706d;
-  --color-market-success: #183123;
-  --color-market-error: #341f20;
+  --color-placeholder: #5f6360;
+  --color-market-success: #ecf9f1;
+  --color-market-error: #fcebeb;
+  --color-market-warning: #fdf1e5;
 }
 
 :root {
@@ -56,12 +111,72 @@ body {
 
 .dark {
   color-scheme: dark;
-  --background: #1d1d1d;
-  --color-white: #1d1d1d;
+  /* Outcome button tints — dark counterparts of the light pastel fills. */
+  --color-market-success: #12301f;
+  --color-market-error: #36181a;
+  --color-market-warning: #36240f;
+  --background: #06120d;
+  --color-white: #06120d;
   --color-black: #f5f6f5;
   --color-card: #16191a;
   --color-glass: #22262a;
   --color-border: #22262a;
   --color-hover: #22262a;
   --color-card: #16191a;
+  /* Contrast: secondary text must clear 4.5:1 on cards (#7F7F7F was 4.4:1,
+     the placeholder grey 3.4:1). */
+  --color-neutral-10: #9ba19e;
+  --color-placeholder: #8f9592;
+  /* Badge and chip fills were still the light pastels, putting green/red or
+     near-white text on near-white (~2:1). Dark tints, like the outcome
+     buttons above. */
+  --color-success-bg: #12301f;
+  --color-surface-success: #12301f;
+  --color-error-bg: #36181a;
+  --color-surface-error: #36181a;
+  --color-surface-base: #12301f;
+  --color-surface-hover: #2c3330;
+  --color-plain: #22262a;
+  /* Status colours: the bright originals read well on dark surfaces. */
+  --color-success: #22c55e;
+  --color-error: #ff6347;
+  --color-border-error: #ff6347;
+  --color-warning: #ff8000;
+}
+
+/* Brand green is light in both themes, so whatever sits on it stays dark —
+   `text-black` flips to near-white in dark mode. */
+.dark .bg-brand-green {
+  color: var(--color-text-black);
+}
+
+@layer base {
+  /* Everything clickable shows the hand cursor (Tailwind v4 leaves buttons
+     on the default arrow). */
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+}
+
+/* Featured carousel: fade each slide in as it rotates. */
+@keyframes featured-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.featured-slide {
+  animation: featured-slide-in 350ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .featured-slide {
+    animation: none;
+  }
 }

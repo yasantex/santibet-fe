@@ -1,0 +1,277 @@
+import { useState } from 'react'
+import { Link } from 'react-router'
+import { HugeiconsIcon } from '@hugeicons/react'
+import {
+  ArrowRight01Icon,
+  Cancel01Icon,
+  CheckmarkCircle02Icon,
+  Clock01Icon,
+} from '@hugeicons/core-free-icons'
+import { Button } from '../globals/Button'
+import {
+  formatCredits,
+  pickErrorText,
+  pickReturn,
+  tournamentError,
+  usePlacePick,
+} from '../../data_layer/tournaments'
+import type {
+  QuestionOutcome,
+  TournamentQuestion,
+} from '../../types/tournament.types'
+import { showSuccessToast } from '../../utils/toastUtils'
+import useCountdown from './useCountdown'
+
+const QUICK = [10, 25, 50, 100]
+
+const chance = (o: QuestionOutcome) =>
+  o.price != null ? `${Math.round(o.price * 100)}%` : null
+
+/** The player's pick on a question, in any state. */
+const MyPick = ({ q }: { q: TournamentQuestion }) => {
+  const pick = q.myPick!
+  const label = q.outcomes.find((o) => o.id === pick.outcomeId)?.label ?? '—'
+  const tone =
+    pick.status === 'WON'
+      ? 'border-success/40 bg-success-bg'
+      : pick.status === 'LOST'
+        ? 'border-error/30 bg-error-bg'
+        : 'border-border bg-hover'
+  return (
+    <div className={`flex flex-col gap-1 rounded-xl border px-4 py-3 text-sm ${tone}`}>
+      <div className='flex items-center justify-between gap-3'>
+        <span className='text-neutral-10'>
+          Your pick: <span className='font-bold text-black'>{label}</span>
+        </span>
+        <span className='font-semibold text-black'>{formatCredits(pick.stake)}</span>
+      </div>
+      <span className='text-xs font-semibold'>
+        {pick.status === 'OPEN' && (
+          <span className='text-neutral-10'>
+            Returns {formatCredits(pick.potentialPayout)} if right
+          </span>
+        )}
+        {pick.status === 'WON' && (
+          <span className='text-success'>Won {formatCredits(pick.payout ?? 0)}</span>
+        )}
+        {pick.status === 'LOST' && <span className='text-error'>Lost</span>}
+        {pick.status === 'VOID' && (
+          <span className='text-neutral-10'>Question cancelled · stake refunded</span>
+        )}
+      </span>
+    </div>
+  )
+}
+
+const QuestionCard = ({
+  q,
+  slug,
+  joined,
+  balance,
+  maxStake,
+  maxPayoutMultiple,
+  onJoinNeeded,
+}: {
+  q: TournamentQuestion
+  slug: string
+  joined: boolean
+  balance: number
+  maxStake: number
+  maxPayoutMultiple: number
+  /** Asked to pick without having joined. */
+  onJoinNeeded: () => void
+}) => {
+  const countdown = useCountdown(q.locksAt)
+  const { mutateAsync: placePick, isPending } = usePlacePick(slug)
+  const [pickId, setPickId] = useState<string | null>(null)
+  const [stake, setStake] = useState('')
+  const [error, setError] = useState('')
+
+  const open = q.status === 'OPEN' && !countdown.ended
+  const canPick = open && !q.myPick
+  const picked = q.outcomes.find((o) => o.id === pickId)
+  const stakeNum = Math.floor(Number(stake) || 0)
+  const max = Math.max(0, Math.min(maxStake, balance))
+  const returns = picked ? pickReturn(stakeNum, picked.price, maxPayoutMultiple) : 0
+  const settled = q.status === 'SETTLED'
+
+  const choose = (o: QuestionOutcome) => {
+    if (!canPick) return
+    if (!joined) return onJoinNeeded()
+    setPickId(o.id === pickId ? null : o.id)
+    setError('')
+  }
+
+  const confirm = async () => {
+    if (!picked) return
+    if (stakeNum < 1 || stakeNum > maxStake) {
+      return setError(`Stake 1 to ${maxStake.toLocaleString('en-NG')} credits.`)
+    }
+    if (stakeNum > balance) return setError('Not enough credits.')
+    try {
+      const res = await placePick({ questionId: q.id, outcomeId: picked.id, stake: stakeNum })
+      showSuccessToast(
+        `Picked ${picked.label} · returns ${formatCredits(res.potentialPayout ?? returns)} if right`,
+      )
+      setPickId(null)
+      setStake('')
+    } catch (err) {
+      if (tournamentError(err).code === 'TOURNAMENT_NOT_JOINED') onJoinNeeded()
+      setError(pickErrorText(err))
+    }
+  }
+
+  return (
+    <article className='flex flex-col gap-4 rounded-2xl border border-border bg-white p-4'>
+      <div className='flex items-start justify-between gap-3'>
+        <div className='flex min-w-0 flex-col gap-1'>
+          {q.category && (
+            <span className='text-[11px] font-semibold uppercase tracking-wide text-neutral-10'>
+              {q.category.name}
+            </span>
+          )}
+          <h3 className='text-base font-bold leading-snug text-black'>{q.title}</h3>
+        </div>
+        {q.status === 'OPEN' && (
+          <span
+            className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ${
+              countdown.ended ? 'bg-error-bg text-error' : 'bg-hover text-black'
+            }`}
+          >
+            <HugeiconsIcon icon={Clock01Icon} size={13} />
+            {countdown.ended ? 'Closed' : countdown.label}
+          </span>
+        )}
+        {q.status === 'LOCKED' && (
+          <span className='shrink-0 rounded-full bg-hover px-2.5 py-1 text-xs font-semibold text-neutral-10'>
+            Waiting for result
+          </span>
+        )}
+        {q.status === 'VOID' && (
+          <span className='shrink-0 rounded-full bg-hover px-2.5 py-1 text-xs font-semibold text-neutral-10'>
+            Cancelled
+          </span>
+        )}
+      </div>
+
+      <div className={`grid gap-2 ${q.outcomes.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+        {q.outcomes.map((o) => {
+          const active = o.id === pickId || o.id === q.myPick?.outcomeId
+          const won = settled && o.id === q.winningOutcomeId
+          return (
+            <button
+              key={o.id}
+              type='button'
+              disabled={!canPick}
+              onClick={() => choose(o)}
+              className={`flex min-w-0 flex-col items-center gap-0.5 rounded-xl border-2 px-2 py-2.5 transition-colors ${
+                won
+                  ? 'border-success bg-success-bg'
+                  : active
+                    ? 'border-black bg-hover'
+                    : 'border-border'
+              } ${canPick ? 'cursor-pointer hover:border-neutral-10/50' : 'cursor-default'} ${
+                settled && !won ? 'opacity-50' : ''
+              }`}
+            >
+              <span className='flex w-full items-center justify-center gap-1 text-sm font-bold text-black'>
+                {won && <HugeiconsIcon icon={CheckmarkCircle02Icon} size={14} className='shrink-0 text-success' />}
+                <span className='truncate'>{o.label}</span>
+              </span>
+              {o.odds != null ? (
+                <span className='text-xs font-semibold text-neutral-10 tabular-nums'>
+                  {chance(o)} · {o.odds.toFixed(2)}
+                </span>
+              ) : (
+                <span className='text-xs text-neutral-10'>{won ? 'Winner' : ' '}</span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+
+      {picked && canPick && max < 1 && (
+        <p className='rounded-xl bg-hover p-3 text-xs text-neutral-10'>
+          You’re out of credits. A free top-up is on its way. See when at the top
+          of the page.
+        </p>
+      )}
+
+      {picked && canPick && max >= 1 && (
+        <div className='flex flex-col gap-2.5 rounded-xl bg-hover p-3'>
+          <div className='flex items-center gap-2'>
+            <input
+              inputMode='numeric'
+              aria-label='Stake in credits'
+              placeholder={`Stake 1–${max.toLocaleString('en-NG')}`}
+              value={stake}
+              onChange={(e) => {
+                setStake(e.target.value.replace(/\D/g, ''))
+                setError('')
+              }}
+              className='h-10 min-w-0 flex-1 rounded-lg border border-border bg-white px-3 text-sm font-semibold text-black outline-none focus:border-black'
+            />
+            <span className='shrink-0 text-xs font-semibold text-neutral-10'>credits</span>
+          </div>
+          <div className='flex flex-wrap gap-1.5'>
+            {[...QUICK.filter((n) => n < max), max].map((n, i) => (
+              <button
+                key={`${n}-${i}`}
+                type='button'
+                onClick={() => {
+                  setStake(String(n))
+                  setError('')
+                }}
+                className='cursor-pointer rounded-full border border-border bg-white px-3 py-1 text-xs font-semibold text-black hover:border-black'
+              >
+                {n === max ? `Max ${n}` : n}
+              </button>
+            ))}
+          </div>
+          <div className='flex items-center justify-between gap-3 text-sm'>
+            <span className='text-neutral-10'>
+              If <span className='font-semibold text-black'>{picked.label}</span> is right
+            </span>
+            <span className='font-bold text-success'>
+              Returns {formatCredits(returns)}
+            </span>
+          </div>
+          {error && <p className='text-xs font-medium text-error'>{error}</p>}
+          <Button
+            type='button'
+            variation='primary'
+            size='medium'
+            text='Confirm pick'
+            loading={isPending}
+            disabled={isPending || stakeNum < 1}
+            onClick={() => void confirm()}
+          />
+          <p className='text-center text-[11px] text-neutral-10'>
+            One pick per question. It can’t be changed.
+          </p>
+        </div>
+      )}
+
+      {q.myPick && <MyPick q={q} />}
+
+      <div className='flex items-center justify-between gap-3 border-t border-border pt-3 text-xs'>
+        {settled && !q.myPick ? (
+          <span className='flex items-center gap-1 text-neutral-10'>
+            <HugeiconsIcon icon={Cancel01Icon} size={13} /> You didn’t pick
+          </span>
+        ) : (
+          <span />
+        )}
+        <Link
+          to={`/markets/${q.marketId}`}
+          className='flex items-center gap-0.5 font-semibold text-black hover:underline'
+        >
+          Back this with real money
+          <HugeiconsIcon icon={ArrowRight01Icon} size={14} />
+        </Link>
+      </div>
+    </article>
+  )
+}
+
+export default QuestionCard

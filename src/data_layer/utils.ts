@@ -14,8 +14,15 @@ import {
 import axios from 'axios'
 import type { AxiosRequestConfig } from 'axios'
 import { Cookies, useCookies } from 'react-cookie'
-import { persistor, store } from '../redux/store'
+import { store } from '../redux/store'
 import { clearUser } from '../redux/userSlice'
+import { setSuspended } from '../redux/accountStatusSlice'
+import {
+  ACCOUNT_SUSPENDED_CODE,
+  ACCOUNT_SUSPENDED_MESSAGE,
+} from '../utils/constants'
+import { showSuspendedToast } from '../utils/toastUtils'
+import { deviceFingerprintHeaders } from '../utils/deviceFingerprint'
 
 export type QueryParams = Record<
   string,
@@ -32,6 +39,10 @@ interface InfiniteQueryProps<TData> {
   params?: QueryParams
   responseType?: 'json' | 'blob' | 'document' | 'formdata' | 'stream' | 'text'
   getNextPageParam: (lastPage: TData) => string | undefined
+  /** Turns a page param into query params; default `{ cursor: pageParam }`. */
+  pageParamToParams?: (pageParam: string | undefined) => QueryParams
+  /** Refetch the loaded pages on this timer (ms). Off by default. */
+  refetchInterval?: number | false
 }
 
 interface QueryProps<TData> {
@@ -78,6 +89,21 @@ export const apiClient = axios.create({
   timeout: 180000,
 })
 apiClient.defaults.withCredentials = true
+
+// "Once per person" checks for bonuses (and partner self-referral) rest on the
+// device ID, so every sign-in/sign-up and deposit call carries it.
+const FINGERPRINTED_PATHS = ['/auth/', '/wallet/deposits']
+
+apiClient.interceptors.request.use((config) => {
+  const path = config.url ?? ''
+  if (FINGERPRINTED_PATHS.some((prefix) => path.startsWith(prefix))) {
+    const headers = deviceFingerprintHeaders()
+    Object.entries(headers).forEach(([key, value]) => {
+      config.headers.set(key, value)
+    })
+  }
+  return config
+})
 
 const COOKIE_OPTIONS = {
   path: '/',
@@ -130,18 +156,106 @@ const clearAuthenticatedSession = () => {
     secure: import.meta.env.PROD,
   }
 
+  // clearUser() resets the in-memory user slice; redux-persist re-persists
+  // that on the next state change. `persistor.purge()` would instead wipe
+  // the *entire* persisted store (favorites, saved categories, etc.) since
+  // there's no per-slice persist config here — this only needs to clear
+  // the session, not every other locally-saved preference. User before
+  // cookies: "saved user, no token" is what triggers a session restore.
+  store.dispatch(clearUser())
   cookies.remove('token', removeOptions)
   cookies.remove('sb_rt', removeOptions)
-  store.dispatch(clearUser())
-  void persistor.purge()
 }
 
 const isSessionRevokedError = (error: unknown) =>
   axios.isAxiosError(error) && error.response?.data?.code === 'SESSION_REVOKED'
 
+/** The server turned the refresh token down (expired, revoked, missing) —
+ *  as opposed to a network blip or 5xx, where the session may still be good. */
+const isRefreshRejected = (error: unknown) =>
+  isSessionRevokedError(error) ||
+  (axios.isAxiosError(error) &&
+    // Suspension is read-only, not signed out (see the interceptor below).
+    !isAccountSuspendedError(error) &&
+    [400, 401, 403].includes(error.response?.status ?? 0))
+
+export type RestoreResult = 'restored' | 'signed-out' | 'unreachable'
+
+/**
+ * Gets a fresh access token from the refresh token. Used when the access
+ * token cookie is gone or about to expire while the user is still saved —
+ * e.g. a phone tab left open for a while, or Safari clearing script-set
+ * cookies early. A rejected refresh signs the user out cleanly, so the app is
+ * never left half signed in.
+ */
+export const restoreSession = async (): Promise<RestoreResult> => {
+  try {
+    const tokens = await refreshAuthToken()
+    if (!tokens?.accessToken) {
+      clearAuthenticatedSession()
+      return 'signed-out'
+    }
+    persistRefreshedTokens(tokens)
+    return 'restored'
+  } catch (error) {
+    if (isRefreshRejected(error)) {
+      clearAuthenticatedSession()
+      return 'signed-out'
+    }
+    return 'unreachable'
+  }
+}
+
+const isAccountSuspendedError = (error: unknown) =>
+  axios.isAxiosError(error) &&
+  error.response?.status === 403 &&
+  error.response?.data?.code === ACCOUNT_SUSPENDED_CODE
+
+// Session endpoints stay allowed for suspended accounts, so their success
+// says nothing about whether the account can write again.
+const SESSION_PATHS = [
+  '/auth/login',
+  '/auth/logout',
+  '/auth/refresh',
+  '/auth/passkeys/login',
+]
+
+// Sign-in calls answer 401 for bad credentials, not an expired session, so
+// they must not trigger a token refresh (which would also hide their `code`).
+const NO_REFRESH_PATHS = [
+  '/auth/refresh',
+  '/auth/login',
+  '/auth/passkeys/login',
+]
+
+const isAllowedWhileSuspended = (config: AxiosRequestConfig) =>
+  !config.method ||
+  ['get', 'head', 'options'].includes(config.method.toLowerCase()) ||
+  SESSION_PATHS.some((path) => config.url?.startsWith(path))
+
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    // A write went through, so the account is no longer suspended.
+    if (
+      !isAllowedWhileSuspended(response.config) &&
+      store.getState().accountStatus.suspended
+    ) {
+      store.dispatch(setSuspended(false))
+    }
+    return response
+  },
   async (error) => {
+    // Suspension is intentional and read-only, not an auth failure: keep the
+    // session, flag the app as read-only and show a clear message. The
+    // server's message is replaced with ours so any screen that surfaces
+    // `error.response.data.message` shows the same text (and toast dedupes).
+    if (isAccountSuspendedError(error)) {
+      store.dispatch(setSuspended(true))
+      error.response.data.message = ACCOUNT_SUSPENDED_MESSAGE
+      showSuspendedToast()
+      return Promise.reject(error)
+    }
+
     const originalRequest = error.config as AxiosRequestConfig & {
       _retry?: boolean
     }
@@ -150,8 +264,7 @@ apiClient.interceptors.response.use(
       error.response?.status === 401 &&
       originalRequest &&
       !originalRequest._retry &&
-      originalRequest.url !== '/auth/refresh' &&
-      originalRequest.url !== '/auth/login'
+      !NO_REFRESH_PATHS.some((path) => originalRequest.url?.startsWith(path))
     ) {
       originalRequest._retry = true
       try {
@@ -167,7 +280,9 @@ apiClient.interceptors.response.use(
           return apiClient(originalRequest)
         }
       } catch (refreshError) {
-        if (isSessionRevokedError(refreshError)) {
+        // Any rejected refresh ends the session; only network/5xx failures
+        // keep it, since the refresh token may still be good.
+        if (isRefreshRejected(refreshError)) {
           clearAuthenticatedSession()
         }
         return Promise.reject(refreshError)
@@ -286,6 +401,8 @@ export const useSantiBetInfiniteQuery = <TData = unknown>({
   params = {},
   responseType = 'json',
   getNextPageParam,
+  pageParamToParams = (pageParam) => ({ cursor: pageParam }),
+  refetchInterval = false,
 }: InfiniteQueryProps<TData>) => {
   const [cookies] = useCookies(['token'])
 
@@ -297,7 +414,7 @@ export const useSantiBetInfiniteQuery = <TData = unknown>({
   }
 
   const fetchData = async (context: { pageParam: string | undefined }) => {
-    const url = `${path}${buildQueryParams({ ...params, cursor: context.pageParam })}`
+    const url = `${path}${buildQueryParams({ ...params, ...pageParamToParams(context.pageParam) })}`
     const config: AxiosRequestConfig = {
       url,
       method: 'GET',
@@ -319,6 +436,7 @@ export const useSantiBetInfiniteQuery = <TData = unknown>({
     queryFn: fetchData,
     initialPageParam: undefined,
     getNextPageParam,
+    refetchInterval,
     enabled: !!cookies?.token && enabled,
   })
 }

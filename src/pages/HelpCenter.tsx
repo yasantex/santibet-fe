@@ -6,15 +6,17 @@ import {
   WhatsappIcon,
 } from '@hugeicons/core-free-icons'
 import { Link } from 'react-router'
+import SupportActions from '../components/support/SupportActions'
+import PageNav from '../components/globals/PageNav'
 
 const faqs = [
   {
     q: 'What is a prediction market?',
-    a: 'A prediction market lets you trade on the outcome of real-world events. Each market has outcomes (for example YES and NO) priced between 1¢ and 99¢. The price reflects the market’s estimated probability of that outcome.',
+    a: 'A prediction market lets you trade on the outcome of real-world events. Each market has outcomes (for example YES and NO) priced between ₦1 and ₦99. The price reflects the market’s estimated probability of that outcome.',
   },
   {
     q: 'How do I place a prediction?',
-    a: 'Open a market, choose an outcome, enter an amount, and place your prediction. Your potential return is shown before you confirm. If your outcome wins, each share settles at 100¢.',
+    a: 'Open a market, choose an outcome, enter an amount, and place your prediction. Your potential return is shown before you confirm. If your outcome wins, each share settles at ₦100.',
   },
   {
     q: 'How do deposits work?',
@@ -26,7 +28,7 @@ const faqs = [
   },
   {
     q: 'Can I exit a position early?',
-    a: 'Yes. Open positions can be cashed out from your Portfolio at their current value, before the market resolves.',
+    a: 'Yes. Active bets can be cashed out from My Bets at their current value, before the market resolves.',
   },
   {
     q: 'How are markets resolved?',
@@ -39,6 +41,7 @@ const HelpCenter = () => {
 
   return (
     <main className='mx-auto flex w-full max-w-3xl flex-col gap-6 px-3 pt-4 pb-20 md:px-8'>
+      <PageNav crumbs={[{ label: 'Help Center' }]} />
       <div className='flex flex-col gap-2'>
         <h1 className='text-[18px] font-bold text-black md:text-[28px]'>
           Help Center
@@ -86,6 +89,7 @@ const HelpCenter = () => {
         <h2 className='text-sm font-semibold text-black uppercase'>
           Still need help?
         </h2>
+        <SupportActions />
         <div className='flex flex-col gap-3 sm:flex-row'>
           <a
             href='mailto:support@santibet.com'

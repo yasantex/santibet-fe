@@ -89,11 +89,11 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
           `soft-shrink relative flex w-full items-center rounded-full justify-center gap-2.5 cursor-pointer  font-semibold`,
           getColors(),
           {
-            'text-transparent opacity-70 cursor-not-allowed!':
+            'opacity-70 cursor-not-allowed!':
               loading || disabled,
             group: hover,
             'disabled:cursor-not-allowed disabled:opacity-70 ': loading,
-            'h-6 text-[13px]': size == 'small',
+            'h-6 text-xs!': size == 'small',
             'h-8.5 text-sm': size === 'medium',
             'h-13 text-base': size === 'large',
           },

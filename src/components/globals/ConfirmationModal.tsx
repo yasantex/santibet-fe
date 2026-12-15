@@ -7,6 +7,8 @@ interface ConfirmationModalProps {
   description: string
   confirmText?: string
   isConfirming?: boolean
+  /** Button text while confirming; "Cancelling…" by default. */
+  confirmingText?: string
   onClose: () => void
   onConfirm: () => void | Promise<void>
 }
@@ -17,6 +19,7 @@ const ConfirmationModal = ({
   description,
   confirmText = 'Confirm',
   isConfirming = false,
+  confirmingText = 'Cancelling…',
   onClose,
   onConfirm,
 }: ConfirmationModalProps) => (
@@ -40,7 +43,7 @@ const ConfirmationModal = ({
         />
         <Button
           type='button'
-          text={isConfirming ? 'Cancelling…' : confirmText}
+          text={isConfirming ? confirmingText : confirmText}
           onClick={() => void onConfirm()}
           disabled={isConfirming}
           className='bg-error! text-white!'

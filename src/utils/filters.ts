@@ -32,3 +32,36 @@ export const filterCategories: FilterCategory[] = [
     ],
   },
 ]
+
+export const notificationFilterCategories: FilterCategory[] = [
+  {
+    key: 'type',
+    label: 'Type',
+    multiple: true,
+    options: [
+      { label: 'Account verification', value: 'ACCOUNT_VERIFICATION' },
+      { label: 'KYC update', value: 'KYC_UPDATE' },
+      { label: 'Deposit successful', value: 'DEPOSIT_SUCCESS' },
+      { label: 'Deposit failed', value: 'DEPOSIT_FAILED' },
+      { label: 'Withdrawal requested', value: 'WITHDRAWAL_REQUESTED' },
+      { label: 'Withdrawal approved', value: 'WITHDRAWAL_APPROVED' },
+      { label: 'Withdrawal failed', value: 'WITHDRAWAL_FAILED' },
+      { label: 'Withdrawal completed', value: 'WITHDRAWAL_COMPLETED' },
+      { label: 'Bet accepted', value: 'BET_ACCEPTED' },
+      { label: 'Cash out completed', value: 'CASH_OUT_COMPLETED' },
+      { label: 'Market resolved', value: 'MARKET_RESOLVED' },
+      { label: 'Winnings credited', value: 'WINNINGS_CREDITED' },
+      { label: 'Security alert', value: 'SECURITY_ALERT' },
+      { label: 'Bonus', value: 'BONUS_UPDATE' },
+    ],
+  },
+  {
+    key: 'read',
+    label: 'Status',
+    multiple: false,
+    options: [
+      { label: 'Unread', value: 'UNREAD' },
+      { label: 'Read', value: 'READ' },
+    ],
+  },
+]
