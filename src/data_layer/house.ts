@@ -17,6 +17,9 @@ import {
   BET_POSITIONS_KEY,
   BETS_KEY,
   BONUS_KEY,
+  EXCHANGE_ORDERS_KEY,
+  EXCHANGE_POSITIONS_KEY,
+  SPORTS_EXCHANGE_ORDERS_KEY,
   WALLET_BALANCE_KEY,
   WALLET_TRANSACTIONS_KEY,
 } from './queryKeys'
@@ -50,7 +53,6 @@ import type {
  */
 
 export const HOUSE_MARKET_KEY = ['house-market']
-export const SPORTS_EXCHANGE_ORDERS_KEY = ['sports-exchange-orders']
 const HOUSE_CASH_OUT_KEY = ['house-cash-out']
 const RG_KEY = ['responsible-gambling']
 
@@ -60,6 +62,8 @@ export const BOOK_POLL_MS = 5000
 const invalidateAfterBet = (qc: ReturnType<typeof useQueryClient>) => {
   qc.invalidateQueries({ queryKey: HOUSE_MARKET_KEY })
   qc.invalidateQueries({ queryKey: SPORTS_EXCHANGE_ORDERS_KEY })
+  qc.invalidateQueries({ queryKey: EXCHANGE_ORDERS_KEY })
+  qc.invalidateQueries({ queryKey: EXCHANGE_POSITIONS_KEY })
   qc.invalidateQueries({ queryKey: HOUSE_CASH_OUT_KEY })
   qc.invalidateQueries({ queryKey: BETS_KEY })
   qc.invalidateQueries({ queryKey: BET_POSITIONS_KEY })

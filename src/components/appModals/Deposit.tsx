@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react'
-import { accountRefusalText, depositRoomMinor } from '../../utils/accountRefusal'
+import {
+  accountRefusalText,
+  depositRoomMinor,
+  withNairaAmounts,
+} from '../../utils/accountRefusal'
 import { QRCodeSVG } from 'qrcode.react'
 import ModalComponent, { type ModalProps } from '../globals/ModalComponent'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -232,7 +236,11 @@ const Deposit = ({ open, handleClose }: ModalProps) => {
             const errorData = error.response?.data
             // Shown under the amount, with the amount still allowed.
             if (errorData?.code === 'DEPOSIT_LIMIT') return
-            showWarningToast(accountRefusalText(errorData, 'deposit') ?? errorData?.message)
+            const message = errorData?.message
+            showWarningToast(
+              accountRefusalText(errorData, 'deposit') ??
+                (typeof message === 'string' ? withNairaAmounts(message) : message),
+            )
           } else {
             showWarningToast(error.message)
           }

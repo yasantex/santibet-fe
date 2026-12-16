@@ -3,6 +3,12 @@ import {
   toMajorUnits,
 } from '../../utils/functions'
 import type { BetPosition, ComboTicket } from '../../types/bet.types'
+import type { ExchangePosition } from '../../types/exchange.types'
+import {
+  minorToNaira,
+  positionCostMinor,
+  positionToWinMinor,
+} from '../../utils/exchange'
 import { marketLabel } from './betDisplay'
 
 export type PositionSort = 'value' | 'traded' | 'toWin' | 'pnl' | 'newest'
@@ -34,6 +40,19 @@ export type PositionRow =
       pnl: number | null
     }
   | {
+      kind: 'exchange'
+      id: string
+      at: number
+      title: string
+      position: ExchangePosition
+      traded: number
+      toWin: number
+      /** Shares sell only to a waiting buyer, so there's no price until a
+       *  Cash Out is quoted. */
+      value: null
+      pnl: null
+    }
+  | {
       kind: 'combo'
       id: string
       at: number
@@ -45,7 +64,27 @@ export type PositionRow =
       pnl: null
     }
 
-const toPositionRows = (positions: BetPosition[], combos: ComboTicket[]): PositionRow[] => [
+export type OpenExchange = {
+  positions: ExchangePosition[]
+  openedAt: (p: ExchangePosition) => string | null
+}
+
+const toPositionRows = (
+  positions: BetPosition[],
+  combos: ComboTicket[],
+  exchange: OpenExchange,
+): PositionRow[] => [
+  ...exchange.positions.map<PositionRow>((position) => ({
+    kind: 'exchange',
+    id: `exchange-${position.id}`,
+    at: new Date(exchange.openedAt(position) ?? '').getTime() || 0,
+    title: position.marketTitle,
+    position,
+    traded: minorToNaira(positionCostMinor(position)),
+    toWin: minorToNaira(positionToWinMinor(position)),
+    value: null,
+    pnl: null,
+  })),
   ...combos.map<PositionRow>((combo) => ({
     kind: 'combo',
     id: `combo-${combo.id}`,
@@ -75,7 +114,7 @@ const toPositionRows = (positions: BetPosition[], combos: ComboTicket[]): Positi
 ]
 
 const SORTERS: Record<PositionSort, (a: PositionRow, b: PositionRow) => number> = {
-  // Unvalued (pool) rows rank by what they'd pay, so they don't all sink.
+  // Unvalued (pool, Exchange) rows rank by what they'd pay, so they don't all sink.
   value: (a, b) => (b.value ?? b.toWin) - (a.value ?? a.toWin),
   traded: (a, b) => b.traded - a.traded,
   toWin: (a, b) => b.toWin - a.toWin,
@@ -100,11 +139,12 @@ const matches = (row: PositionRow, q: string) => {
 export const sortPositionRows = (
   positions: BetPosition[],
   combos: ComboTicket[],
+  exchange: OpenExchange,
   search: string,
   sort: PositionSort,
 ) => {
   const q = search.trim().toLowerCase()
-  return toPositionRows(positions, combos)
+  return toPositionRows(positions, combos, exchange)
     .filter((r) => matches(r, q))
     .sort(SORTERS[sort])
 }

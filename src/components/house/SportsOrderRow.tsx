@@ -3,6 +3,7 @@ import { Cancel01Icon } from '@hugeicons/core-free-icons'
 import { formatDate } from '../../utils/functions'
 import { formatMinor, ORDER_STATUS_BADGE } from '../../utils/exchange'
 import { formatOdds } from '../../utils/odds'
+import BetKindBadge from '../bets/BetKindBadge'
 import { isSportsOrderLive } from '../../utils/house'
 import type { SportsExchangeOrder } from '../../types/house.types'
 
@@ -50,11 +51,14 @@ const SportsOrderRow = ({
   marketTitle,
   onCancel,
   compact,
+  showKind,
 }: {
   order: SportsExchangeOrder
   marketTitle?: string
   onCancel?: (o: SportsExchangeOrder) => void
   compact?: boolean
+  /** In a list with other kinds of bet: say it's an Exchange one. */
+  showKind?: boolean
 }) => {
   const badge = ORDER_STATUS_BADGE[order.status]
   const back = order.side === 'BACK'
@@ -80,6 +84,7 @@ const SportsOrderRow = ({
             <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${badge.className}`}>
               {badge.label}
             </span>
+            {showKind && <BetKindBadge kind='EXCHANGE' />}
           </div>
           {!compact && marketTitle && (
             <p className='mt-1 max-w-md truncate text-xs text-neutral-10'>{marketTitle}</p>

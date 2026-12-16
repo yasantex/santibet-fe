@@ -202,6 +202,12 @@ export interface PortfolioSummary {
    *  present it's authoritative; older APIs omit it and the client sums the
    *  open positions it has loaded instead. */
   openStake?: { cash: Money; bonus: Money } | null
+  /** Money held for Exchange buy orders nobody has matched yet: out of the
+   *  wallet, but not in `openStake`. Not live yet: treat as optional. */
+  waitingToMatch?: {
+    count: number
+    held: { cash: Money; bonus: Money }
+  } | null
   /** The same five figures for bonus-funded bets. The top-level ones are cash
    *  bets only (singles and combos). An open bonus bet is held at its stake,
    *  since it can't be cashed out. Counts above still include bonus bets. */

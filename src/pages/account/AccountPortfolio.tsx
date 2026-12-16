@@ -38,6 +38,13 @@ import {
   useBets,
   usePortfolioSummary,
 } from '../../data_layer/bets'
+import {
+  EXCHANGE_BOOK_POLL_MS,
+  useExchangeNames,
+  useExchangePositions,
+} from '../../data_layer/exchange'
+import { useMyExchangeOrders } from '../../data_layer/exchangeOrders'
+import { nothingMatched, positionDates } from '../../utils/exchange'
 import { useSantiBetQuery } from '../../data_layer/utils'
 import { useModalControl } from '../../hooks/useModalControl'
 import {
@@ -105,6 +112,36 @@ const AccountPortfolio = () => {
   // open ones are skipped when building the feed.
   const settledQuery = useBetPositions('all')
 
+  // Exchange bets have their own lists: matched shares are positions, and what
+  // hasn't matched is an order. A part-matched order is in both.
+  const exchangePositions = useExchangePositions(undefined, {
+    refetchMs: EXCHANGE_BOOK_POLL_MS * 3,
+  })
+  const liveExchange = useMyExchangeOrders({
+    status: 'live',
+    limit: 50,
+    refetchMs: EXCHANGE_BOOK_POLL_MS * 2,
+  })
+  const endedExchange = useMyExchangeOrders({ status: 'ended', limit: 50 })
+  const exchangeData = exchangePositions.data
+  const exchangeDates = useMemo(
+    () =>
+      positionDates(
+        [...liveExchange.orders, ...endedExchange.orders].map((o) => o.order),
+      ),
+    [liveExchange.orders, endedExchange.orders],
+  )
+  const exchangeNames = useExchangeNames(
+    useMemo(
+      () => [
+        ...liveExchange.orders.map((o) => o.order),
+        ...endedExchange.orders.map((o) => o.order).filter(nothingMatched),
+      ],
+      [liveExchange.orders, endedExchange.orders],
+    ),
+    exchangePositions.positions,
+  )
+
   const positions = useMemo(
     () => flatten<BetPosition>(positionsQuery.data?.pages),
     [positionsQuery.data],
@@ -116,8 +153,18 @@ const AccountPortfolio = () => {
     [positionsQuery.data],
   )
   const positionRows = useMemo(
-    () => sortPositionRows(positions, openCombos, search, positionSort),
-    [positions, openCombos, search, positionSort],
+    () =>
+      sortPositionRows(
+        positions,
+        openCombos,
+        {
+          positions: (exchangeData?.data ?? []).filter((p) => p.status === 'OPEN'),
+          openedAt: exchangeDates.openedAt,
+        },
+        search,
+        positionSort,
+      ),
+    [positions, openCombos, exchangeData, exchangeDates, search, positionSort],
   )
 
   // Stake on live bets, split into cash and bonus for the summary card. The
@@ -150,9 +197,20 @@ const AccountPortfolio = () => {
     )
   }, [ordersQuery.data, search])
 
+  const exchangeOrders = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return liveExchange.orders.filter(
+      ({ order, sports }) =>
+        !q ||
+        `${exchangeNames.market(order.marketId) ?? ''} ${sports?.outcome ?? exchangeNames.outcome(order.outcomeId) ?? ''}`
+          .toLowerCase()
+          .includes(q),
+    )
+  }, [liveExchange.orders, exchangeNames, search])
+
   // History, one row per finished bet: results from finished positions and
-  // combos, plus bets that never went in (cancelled / rejected) from the bets
-  // list — merged into one newest-first feed.
+  // combos, plus bets and Exchange orders that never went in (cancelled /
+  // rejected) — merged into one newest-first feed.
   const activity = useMemo(() => {
     const bets = flatten<Bet>(betsQuery.data?.pages)
     const settledPositions = flatten<BetPosition>(settledQuery.data?.pages)
@@ -161,6 +219,16 @@ const AccountPortfolio = () => {
       bets,
       settledPositions,
       combos: allCombos(betsQuery.data?.pages),
+      exchange: {
+        positions: exchangeData?.data ?? [],
+        finishedAt: exchangeDates.finishedAt,
+        orders: endedExchange.orders,
+        names: exchangeNames,
+        cutoff: cutoffOf(
+          endedExchange.orders.map((o) => t(o.order.createdAt)),
+          endedExchange.hasNextPage,
+        ),
+      },
       betsCutoff: cutoffOf(
         bets.map((b) => t(b.createdAt)),
         betsQuery.hasNextPage,
@@ -175,6 +243,11 @@ const AccountPortfolio = () => {
     betsQuery.hasNextPage,
     settledQuery.data,
     settledQuery.hasNextPage,
+    exchangeData,
+    exchangeDates,
+    exchangeNames,
+    endedExchange.orders,
+    endedExchange.hasNextPage,
   ])
   const historyItems = useMemo(
     () => filterActivity(activity, historyFilter, search, historySort),
@@ -188,24 +261,44 @@ const AccountPortfolio = () => {
       : activeTab === 'OPEN'
         ? [ordersQuery]
         : [positionsQuery]
-  const isLoading = tabQueries.some((q) => q.isLoading)
+  const exchangePaged =
+    activeTab === 'HISTORY'
+      ? endedExchange
+      : activeTab === 'OPEN'
+        ? liveExchange
+        : null
+  const exchangeQueries = [
+    ...(exchangePaged ? [exchangePaged] : []),
+    ...(activeTab === 'OPEN' ? [] : [exchangePositions]),
+  ]
   const isError = tabQueries.some((q) => q.isError)
-  const hasNextPage = tabQueries.some((q) => q.hasNextPage)
-  const isFetchingNextPage = tabQueries.some((q) => q.isFetchingNextPage)
-  const loadMore = () =>
+  // Other bets still show when only the Exchange fails, with a line saying so.
+  const exchangeFailed = exchangeQueries.some((q) => q.isLoadingError)
+  const hasNextPage =
+    tabQueries.some((q) => q.hasNextPage) || !!exchangePaged?.hasNextPage
+  const isFetchingNextPage =
+    tabQueries.some((q) => q.isFetchingNextPage) ||
+    !!exchangePaged?.isFetchingNextPage
+  const loadMore = () => {
     tabQueries.forEach((q) => q.hasNextPage && q.fetchNextPage())
+    if (exchangePaged?.hasNextPage) exchangePaged.fetchNextPage()
+  }
 
   const searching = search.trim().length > 0
   const rowCount =
     activeTab === 'HISTORY'
       ? historyItems.length
       : activeTab === 'OPEN'
-        ? orders.length
+        ? orders.length + exchangeOrders.length
         : positionRows.length
+  // Don't hold back other bets for the Exchange, but don't say "none" early.
+  const isLoading =
+    tabQueries.some((q) => q.isLoading) ||
+    (rowCount === 0 && exchangeQueries.some((q) => q.isLoading))
   // Search and filters only cover loaded pages, so an empty result may just
-  // mean the match is further back.
-  const narrowed =
-    searching || (activeTab === 'HISTORY' && historyFilter !== 'all')
+  // mean the match is further back. So may an empty Settled tab: rows wait
+  // until every list has loaded that far back.
+  const narrowed = searching || activeTab === 'HISTORY'
   const emptyText = narrowed && hasNextPage
     ? 'Nothing in your recent activity. Load more to look further back.'
     : searching
@@ -284,6 +377,13 @@ const AccountPortfolio = () => {
         </div>
       </div>
 
+      {exchangeFailed && !isError && (
+        <p className='rounded-lg bg-warning/10 px-3 py-2 text-sm text-black'>
+          We couldn’t load your Exchange bets right now, so they may be missing
+          here.
+        </p>
+      )}
+
       {isError || isLoading || rowCount === 0 ? (
         <TableState
           loading={isLoading}
@@ -297,7 +397,11 @@ const AccountPortfolio = () => {
       ) : activeTab === 'HISTORY' ? (
         <HistoryTable items={historyItems} />
       ) : activeTab === 'OPEN' ? (
-        <OpenOrdersTable orders={orders} />
+        <OpenOrdersTable
+          orders={orders}
+          exchangeOrders={exchangeOrders}
+          names={exchangeNames}
+        />
       ) : (
         <PositionsTable rows={positionRows} />
       )}

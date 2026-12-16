@@ -1,3 +1,4 @@
+import { formatKobo } from './bonus'
 import { formatCurrency, formatDate, toMajorUnits } from './functions'
 
 const naira = (minor: number) => formatCurrency(toMajorUnits(minor))
@@ -86,6 +87,16 @@ export const accountRefusalText = (
       return null
   }
 }
+
+/**
+ * Rewrites raw kobo in a server message as naira, e.g. "Minimum deposit is
+ * 10000 minor units" → "Minimum deposit is ₦100". The amount is read from the
+ * message itself, so it follows whatever minimum the back office has set.
+ */
+export const withNairaAmounts = (message: string): string =>
+  message.replace(/(\d[\d,]*)\s*minor units?/gi, (_, minor: string) =>
+    formatKobo(minor.replace(/,/g, '')),
+  )
 
 /** Kobo still allowed on a DEPOSIT_LIMIT refusal, if any. */
 export const depositRoomMinor = (data: unknown): number | null => {

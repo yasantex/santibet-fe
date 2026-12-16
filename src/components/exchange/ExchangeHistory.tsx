@@ -4,17 +4,14 @@ import { ExchangeOrderRow, ExchangePositionRow } from './ExchangeRows'
 import {
   EXCHANGE_BOOK_POLL_MS,
   useCancelExchangeOrder,
-  useExchangeMarkets,
-  useExchangeOrders,
+  useExchangeNames,
   useExchangePositions,
   type ExchangeOrderFilter,
 } from '../../data_layer/exchange'
 import { exchangeError } from '../../utils/exchange'
 import SportsOrderRow from '../house/SportsOrderRow'
-import {
-  useCancelSportsExchangeOrder,
-  useSportsExchangeOrders,
-} from '../../data_layer/house'
+import { useMyExchangeOrders } from '../../data_layer/exchangeOrders'
+import { useCancelSportsExchangeOrder } from '../../data_layer/house'
 import { betError } from '../../utils/house'
 import type { SportsExchangeOrder } from '../../types/house.types'
 import { showSuccessToast, showWarningToast } from '../../utils/toastUtils'
@@ -47,24 +44,31 @@ const ExchangeHistory = () => {
     refetchMs: EXCHANGE_BOOK_POLL_MS * 3,
   })
   const {
-    orders,
+    orders: allOrders,
     isLoading: ordersLoading,
     hasNextPage,
     isFetchingNextPage,
     fetchNextPage,
-  } = useExchangeOrders({
+  } = useMyExchangeOrders({
     status: filter,
     limit: 20,
     refetchMs: filter === 'ended' ? false : EXCHANGE_BOOK_POLL_MS * 2,
   })
   const { mutateAsync: cancelOrder, isPending: cancelling } = useCancelExchangeOrder()
 
-  // Sports back/lay bets (v3.5) list separately.
-  const sports = useSportsExchangeOrders({
-    status: filter === 'live' ? 'open' : filter === 'ended' ? 'closed' : 'all',
-    limit: 20,
-    refetchMs: filter === 'ended' ? false : EXCHANGE_BOOK_POLL_MS * 2,
-  })
+  // Bets placed at odds have their own section, and only show there.
+  const sportsOrders = useMemo(
+    () => allOrders.flatMap((o) => (o.sports ? [o.sports] : [])),
+    [allOrders],
+  )
+  const orders = useMemo(
+    () => allOrders.filter((o) => !o.sports).map((o) => o.order),
+    [allOrders],
+  )
+  const names = useExchangeNames(
+    useMemo(() => allOrders.map((o) => o.order), [allOrders]),
+    positions,
+  )
   const [sportsToCancel, setSportsToCancel] = useState<SportsExchangeOrder | null>(null)
   const { mutateAsync: cancelSports, isPending: cancellingSports } =
     useCancelSportsExchangeOrder()
@@ -78,27 +82,6 @@ const ExchangeHistory = () => {
       showWarningToast(betError(err, 'Unable to cancel').message)
     }
   }
-
-  // Orders carry ids only; name them from positions, else the markets' views.
-  const unnamedIds = useMemo(() => {
-    const known = new Set(positions.map((p) => p.marketId))
-    return [...new Set(orders.map((o) => o.marketId))].filter((id) => !known.has(id))
-  }, [orders, positions])
-  const { data: views } = useExchangeMarkets(unnamedIds)
-  const names = useMemo(() => {
-    const markets = new Map<string, string>()
-    const outcomes = new Map<string, string>()
-    positions.forEach((p) => {
-      markets.set(p.marketId, p.marketTitle)
-      outcomes.set(p.outcomeId, p.outcomeLabel)
-    })
-    views?.forEach((v) => {
-      markets.set(v.marketId, v.title)
-      v.book?.outcomes.forEach((o) => outcomes.set(o.outcomeId, o.label))
-      v.indicative?.forEach((o) => outcomes.set(o.outcomeId, o.label))
-    })
-    return { markets, outcomes }
-  }, [positions, views])
 
   const open = positions.filter((p) => p.status === 'OPEN')
   const closed = positions.filter((p) => p.status !== 'OPEN')
@@ -129,24 +112,20 @@ const ExchangeHistory = () => {
 
   return (
     <div className='flex flex-col gap-6'>
-      {sports.orders.length > 0 && (
+      {sportsOrders.length > 0 && (
         <section className='flex flex-col gap-2'>
           <h2 className='text-xs font-semibold text-neutral-10 uppercase'>
             Back and lay bets
           </h2>
           <div className='divide-y divide-border/40 overflow-hidden rounded-lg bg-card'>
-            {sports.orders.map((o) => (
-              <SportsOrderRow key={o.orderId} order={o} onCancel={setSportsToCancel} />
+            {sportsOrders.map((o) => (
+              <SportsOrderRow
+                key={o.orderId}
+                order={o}
+                marketTitle={names.market(o.marketId)}
+                onCancel={setSportsToCancel}
+              />
             ))}
-            {sports.hasNextPage && (
-              <button
-                type='button'
-                onClick={() => sports.fetchNextPage()}
-                className='w-full py-3 text-xs font-semibold text-neutral-10 hover:text-black'
-              >
-                {sports.isFetchingNextPage ? 'Loading…' : 'Show more'}
-              </button>
-            )}
           </div>
         </section>
       )}
@@ -195,7 +174,7 @@ const ExchangeHistory = () => {
         <div className='overflow-hidden rounded-lg bg-card'>
           {ordersLoading ? (
             <Skeleton />
-          ) : orders.length === 0 ? (
+          ) : orders.length === 0 && !hasNextPage ? (
             <p className='py-8 text-center text-sm text-neutral-10'>
               {filter === 'live' ? 'Nothing waiting to match.' : 'No Exchange orders yet.'}
             </p>
@@ -205,8 +184,8 @@ const ExchangeHistory = () => {
                 <ExchangeOrderRow
                   key={o.id}
                   order={o}
-                  marketTitle={names.markets.get(o.marketId)}
-                  outcomeLabel={names.outcomes.get(o.outcomeId)}
+                  marketTitle={names.market(o.marketId)}
+                  outcomeLabel={names.outcome(o.outcomeId)}
                   onCancel={setToCancel}
                 />
               ))}

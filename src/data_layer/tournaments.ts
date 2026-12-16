@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMemo } from 'react'
 import { useCookies } from 'react-cookie'
 import { isAxiosError } from 'axios'
 import { apiClient } from './utils'
@@ -9,6 +10,7 @@ import type {
   ListResponse,
   PickPayload,
   PickResponse,
+  QuestionsPage,
   QuestionTab,
   TournamentBoard,
   TournamentDetail,
@@ -69,20 +71,66 @@ export const useTournament = (slug?: string) => {
   })
 }
 
-export const useTournamentQuestions = (slug: string | undefined, status: QuestionTab) => {
+/** Questions per page (the backend allows up to 100). */
+const QUESTIONS_PAGE = 50
+
+/** The key every questions list sits under, to refresh them all at once. */
+export const questionsKey = (slug?: string) => [...TOURNAMENTS_KEY, slug, 'questions']
+
+/**
+ * One tab of questions, paged: `fetchNextPage` loads more as the player
+ * scrolls. `categoryId` filters the Open tab. Questions are live markets, so
+ * the list can shift between pages; `questions` drops any market already
+ * seen. `categories` (filter chips) comes from the first page.
+ */
+export const useTournamentQuestions = (
+  slug: string | undefined,
+  status: QuestionTab,
+  categoryId: string | null = null,
+) => {
   const token = useToken()
-  return useQuery({
-    queryKey: [...TOURNAMENTS_KEY, slug, 'questions', status],
+  const query = useInfiniteQuery({
+    queryKey: [...questionsKey(slug), status, categoryId],
     enabled: !!token && !!slug,
     // Open questions carry live odds.
     refetchInterval: status === 'open' ? 30_000 : false,
-    queryFn: async () =>
-      (
-        await get<ListResponse<TournamentQuestion>>(`${BASE}/${slug}/questions`, token, {
-          status,
-        })
-      ).data ?? [],
+    initialPageParam: 0,
+    getNextPageParam: (last: QuestionsPage) => last.nextOffset ?? undefined,
+    queryFn: async ({ pageParam }) => {
+      const res = await get<Partial<QuestionsPage>>(`${BASE}/${slug}/questions`, token, {
+        status,
+        limit: QUESTIONS_PAGE,
+        offset: pageParam,
+        ...(categoryId ? { categoryId } : {}),
+      })
+      const data = res.data ?? []
+      return {
+        data,
+        total: num(res.total, data.length),
+        nextOffset: res.nextOffset == null ? null : num(res.nextOffset),
+        categories: res.categories ?? [],
+      } satisfies QuestionsPage
+    },
   })
+  const pages = query.data?.pages
+  const questions = useMemo(() => {
+    const seen = new Set<string>()
+    const out: TournamentQuestion[] = []
+    for (const page of pages ?? [])
+      for (const q of page.data) {
+        const key = q.marketId || q.id
+        if (seen.has(key)) continue
+        seen.add(key)
+        out.push(q)
+      }
+    return out
+  }, [pages])
+  return {
+    ...query,
+    questions,
+    total: pages?.[0]?.total ?? 0,
+    categories: pages?.[0]?.categories ?? [],
+  }
 }
 
 export const useTournamentPicks = (slug?: string, enabled = true) => {
@@ -144,6 +192,7 @@ export const usePlacePick = (slug?: string) => {
   const token = useToken()
   const qc = useQueryClient()
   return useMutation({
+    // `questionId` may be the question's id or its marketId: the endpoint takes either.
     mutationFn: async ({ questionId, ...body }: PickPayload & { questionId: string }) =>
       (
         await apiClient.post<PickResponse>(
@@ -195,16 +244,26 @@ export const tournamentError = (err: unknown) => {
   }
 }
 
-/** Player-facing wording for pick refusals. */
-export const pickErrorText = (err: unknown): string => {
+/** Pick refusals after which the questions list is out of date and should be refreshed. */
+export const REFRESH_ON_PICK_ERROR = new Set(['QUESTION_LOCKED', 'QUESTION_NOT_FOUND'])
+
+/** Player-facing wording for pick refusals. `fallbackMax` is used if the error has no `max`. */
+export const pickErrorText = (err: unknown, fallbackMax?: number): string => {
   const { code, details, data } = tournamentError(err)
   switch (code) {
-    case 'STAKE_OUT_OF_RANGE':
-      return `Stake 1 to ${num(details.max).toLocaleString('en-NG')} credits.`
+    case 'STAKE_OUT_OF_RANGE': {
+      // `max` is at the top level of the error body, next to `code`.
+      const max = num(data?.max ?? details.max, fallbackMax ?? 0)
+      return max > 0 ? `Stake 1 to ${max.toLocaleString('en-NG')} credits.` : 'That stake isn’t allowed.'
+    }
     case 'INSUFFICIENT_CREDITS':
       return 'Not enough credits.'
     case 'QUESTION_LOCKED':
       return 'This question has closed.'
+    case 'QUESTION_NOT_FOUND':
+      return 'This question is no longer available.'
+    case 'TOURNAMENT_NOT_RUNNING':
+      return 'This tournament has ended.'
     case 'ALREADY_PICKED':
       return 'You’ve already picked on this question.'
     case 'PRICE_UNAVAILABLE':

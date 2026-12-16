@@ -8,7 +8,6 @@ import JoinTournamentButton from '../components/tournaments/JoinTournamentButton
 import TournamentActivity from '../components/tournaments/TournamentActivity'
 import TournamentLeaderboard from '../components/tournaments/TournamentLeaderboard'
 import { PrizesCard, RulesCard } from '../components/tournaments/TournamentInfo'
-import useCountdown from '../components/tournaments/useCountdown'
 import { TournamentsSignedOut } from './Tournaments'
 import { formatCredits, useTournament } from '../data_layer/tournaments'
 import { formatDate } from '../utils/functions'
@@ -19,7 +18,6 @@ const TournamentDetail = () => {
   const { slug } = useParams<{ slug: string }>()
   const { user } = useAppSelector((state) => state.user)
   const { data: t, isLoading, isError, refetch } = useTournament(slug)
-  const drop = useCountdown(t?.nextDropAt)
   const joinRef = useRef<HTMLDivElement>(null)
 
   const crumbs = [{ label: 'Tournaments', href: '/tournaments' }, { label: t?.name ?? '' }]
@@ -69,16 +67,13 @@ const TournamentDetail = () => {
         title={t.name}
         text={`${t.description ? `${t.description} ` : ''}Free to play. Credits have no cash value and can’t be bought.`}
       >
-        <div className='grid grid-cols-2 gap-2.5 md:grid-cols-4'>
+        {/* Three stats: the last one spans the row on phones. */}
+        <div className='grid grid-cols-2 gap-2.5 md:grid-cols-3 [&>*:last-child]:col-span-2 md:[&>*:last-child]:col-span-1'>
           <HeroStat
             label={joined ? 'Your credits' : 'Free credits to start'}
             value={(joined ? (t.me.balance ?? 0) : t.rules.startingCredits).toLocaleString('en-NG')}
           />
           <HeroStat label='Players' value={t.players.toLocaleString('en-NG')} />
-          <HeroStat
-            label='New questions in'
-            value={running && t.nextDropAt && !drop.ended ? drop.label : '—'}
-          />
           <HeroStat label='Max stake' value={formatCredits(t.rules.maxStake)} />
         </div>
         <div ref={joinRef}>

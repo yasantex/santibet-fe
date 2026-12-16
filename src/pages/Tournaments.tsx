@@ -1,10 +1,9 @@
 import { Link } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowRight01Icon, Clock01Icon } from '@hugeicons/core-free-icons'
+import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import PageNav from '../components/globals/PageNav'
 import { Button } from '../components/globals/Button'
 import { TournamentHero } from '../components/tournaments/TournamentHero'
-import useCountdown from '../components/tournaments/useCountdown'
 import { formatCredits, useTournaments } from '../data_layer/tournaments'
 import type { TournamentSummary } from '../types/tournament.types'
 import { useAppSelector } from '../utils/hooks'
@@ -13,7 +12,6 @@ import useAuthNavigate from '../hooks/useAuthNavigate'
 const FREE_COPY = 'Free to play. Credits have no cash value and can’t be bought.'
 
 const TournamentCard = ({ t }: { t: TournamentSummary }) => {
-  const drop = useCountdown(t.nextDropAt)
   const running = t.status === 'RUNNING'
   return (
     <Link
@@ -47,12 +45,6 @@ const TournamentCard = ({ t }: { t: TournamentSummary }) => {
         <span className='text-neutral-10'>
           <span className='font-bold text-black'>{t.players.toLocaleString('en-NG')}</span> players
         </span>
-        {running && t.nextDropAt && !drop.ended && (
-          <span className='flex items-center gap-1 text-neutral-10'>
-            <HugeiconsIcon icon={Clock01Icon} size={14} />
-            New questions in <span className='font-bold text-black tabular-nums'>{drop.label}</span>
-          </span>
-        )}
       </div>
       <span className='mt-auto flex items-center gap-1 text-sm font-bold text-black'>
         {!running ? 'See results' : t.joined ? 'Make picks' : 'Join for free'}
