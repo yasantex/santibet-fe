@@ -8,10 +8,14 @@ import {
   Clock01Icon,
 } from '@hugeicons/core-free-icons'
 import { Button } from '../globals/Button'
+import { useQueryClient } from '@tanstack/react-query'
 import {
+  REFRESH_ON_PICK_ERROR,
+  TOURNAMENTS_KEY,
   formatCredits,
   pickErrorText,
   pickReturn,
+  questionsKey,
   tournamentError,
   usePlacePick,
 } from '../../data_layer/tournaments'
@@ -19,7 +23,7 @@ import type {
   QuestionOutcome,
   TournamentQuestion,
 } from '../../types/tournament.types'
-import { showSuccessToast } from '../../utils/toastUtils'
+import { showSuccessToast, showWarningToast } from '../../utils/toastUtils'
 import useCountdown from './useCountdown'
 
 const QUICK = [10, 25, 50, 100]
@@ -82,6 +86,7 @@ const QuestionCard = ({
   onJoinNeeded: () => void
 }) => {
   const countdown = useCountdown(q.locksAt)
+  const qc = useQueryClient()
   const { mutateAsync: placePick, isPending } = usePlacePick(slug)
   const [pickId, setPickId] = useState<string | null>(null)
   const [stake, setStake] = useState('')
@@ -89,14 +94,15 @@ const QuestionCard = ({
 
   const open = q.status === 'OPEN' && !countdown.ended
   const canPick = open && !q.myPick
-  const picked = q.outcomes.find((o) => o.id === pickId)
+  // An outcome with no price can't be picked; if the chosen one loses its price, drop it.
+  const picked = q.outcomes.find((o) => o.id === pickId && o.price != null)
   const stakeNum = Math.floor(Number(stake) || 0)
   const max = Math.max(0, Math.min(maxStake, balance))
   const returns = picked ? pickReturn(stakeNum, picked.price, maxPayoutMultiple) : 0
   const settled = q.status === 'SETTLED'
 
   const choose = (o: QuestionOutcome) => {
-    if (!canPick) return
+    if (!canPick || o.price == null) return
     if (!joined) return onJoinNeeded()
     setPickId(o.id === pickId ? null : o.id)
     setError('')
@@ -116,8 +122,19 @@ const QuestionCard = ({
       setPickId(null)
       setStake('')
     } catch (err) {
-      if (tournamentError(err).code === 'TOURNAMENT_NOT_JOINED') onJoinNeeded()
-      setError(pickErrorText(err))
+      const { code } = tournamentError(err)
+      const text = pickErrorText(err, maxStake)
+      if (code === 'TOURNAMENT_NOT_JOINED') onJoinNeeded()
+      if (code && REFRESH_ON_PICK_ERROR.has(code)) {
+        // The question has closed or gone: say so (this card may disappear), then refresh the list.
+        showWarningToast(text)
+        void qc.invalidateQueries({ queryKey: questionsKey(slug) })
+      } else if (code === 'TOURNAMENT_NOT_RUNNING') {
+        showWarningToast(text)
+        void qc.invalidateQueries({ queryKey: [...TOURNAMENTS_KEY, slug] })
+        void qc.invalidateQueries({ queryKey: [...TOURNAMENTS_KEY, 'list'] })
+      }
+      setError(text)
     }
   }
 
@@ -158,11 +175,14 @@ const QuestionCard = ({
         {q.outcomes.map((o) => {
           const active = o.id === pickId || o.id === q.myPick?.outcomeId
           const won = settled && o.id === q.winningOutcomeId
+          // No price right now: that answer is off and shows no odds.
+          const unpriced = canPick && o.price == null
+          const selectable = canPick && !unpriced
           return (
             <button
               key={o.id}
               type='button'
-              disabled={!canPick}
+              disabled={!selectable}
               onClick={() => choose(o)}
               className={`flex min-w-0 flex-col items-center gap-0.5 rounded-xl border-2 px-2 py-2.5 transition-colors ${
                 won
@@ -170,15 +190,15 @@ const QuestionCard = ({
                   : active
                     ? 'border-black bg-hover'
                     : 'border-border'
-              } ${canPick ? 'cursor-pointer hover:border-neutral-10/50' : 'cursor-default'} ${
-                settled && !won ? 'opacity-50' : ''
+              } ${selectable ? 'cursor-pointer hover:border-neutral-10/50' : 'cursor-default'} ${
+                (settled && !won) || unpriced ? 'opacity-50' : ''
               }`}
             >
               <span className='flex w-full items-center justify-center gap-1 text-sm font-bold text-black'>
                 {won && <HugeiconsIcon icon={CheckmarkCircle02Icon} size={14} className='shrink-0 text-success' />}
                 <span className='truncate'>{o.label}</span>
               </span>
-              {o.odds != null ? (
+              {o.odds != null && o.price != null ? (
                 <span className='text-xs font-semibold text-neutral-10 tabular-nums'>
                   {chance(o)} · {o.odds.toFixed(2)}
                 </span>

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Tabs } from '../globals/Tabs'
 import QuestionCard from './QuestionCard'
 import {
@@ -19,7 +19,7 @@ import { formatDate } from '../../utils/functions'
 type Section = 'questions' | 'picks' | 'credits'
 
 const QUESTION_TABS: { id: QuestionTab; label: string; empty: string }[] = [
-  { id: 'open', label: 'Open', empty: 'No open questions right now. New ones drop soon.' },
+  { id: 'open', label: 'Open', empty: 'No questions right now, check back soon.' },
   { id: 'locked', label: 'Waiting for result', empty: 'Nothing waiting for a result.' },
   { id: 'settled', label: 'Results', empty: 'No results yet.' },
 ]
@@ -46,8 +46,46 @@ const Questions = ({
   onJoinNeeded: () => void
 }) => {
   const [tab, setTab] = useState<QuestionTab>('open')
-  const { data, isLoading, isError, refetch } = useTournamentQuestions(t.slug, tab)
+  // Category filter: Open tab only.
+  const [categoryId, setCategoryId] = useState<string | null>(null)
+  const ended = t.status === 'STOPPED'
+  const filter = tab === 'open' && !ended ? categoryId : null
+  const {
+    questions,
+    categories,
+    isLoading,
+    isError,
+    refetch,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  } = useTournamentQuestions(t.slug, tab, filter)
   const current = QUESTION_TABS.find((x) => x.id === tab)!
+  // "Other" (id null) can't be filtered, so it isn't a chip.
+  const chips = tab === 'open' && !ended ? categories.filter((c) => c.id != null) : []
+
+  // Load more as the player scrolls to the end of the list.
+  const sentinelRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const sentinel = sentinelRef.current
+    if (!sentinel || !hasNextPage) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && !isFetchingNextPage) void fetchNextPage()
+      },
+      { rootMargin: '400px 0px' },
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage])
+
+  const emptyText =
+    tab === 'open' && ended
+      ? 'This tournament has ended.'
+      : tab === 'open' && filter
+        ? 'No questions in this category right now.'
+        : current.empty
+
   return (
     <div className='flex flex-col gap-4'>
       <div className='-mx-1 overflow-x-auto px-1'>
@@ -58,6 +96,27 @@ const Questions = ({
           className='whitespace-nowrap'
         />
       </div>
+      {/* Kept while a filter is on, even if its category has gone, so "All" is always there to go back. */}
+      {(chips.length > 0 || (tab === 'open' && !!filter)) && (
+        <div className='-mx-1 flex gap-2 overflow-x-auto px-1 pb-1'>
+          {[{ id: null, name: 'All' }, ...chips].map((c) => (
+            <button
+              key={c.id ?? 'all'}
+              type='button'
+              aria-pressed={filter === c.id}
+              onClick={() => setCategoryId(c.id)}
+              className={`shrink-0 cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                filter === c.id
+                  ? 'border-black bg-text-black text-white dark:text-neutral-10'
+                  : 'border-border text-black'
+              }`}
+            >
+              {c.name}
+              {'count' in c && <span className='ml-1 opacity-60 tabular-nums'>{c.count}</span>}
+            </button>
+          ))}
+        </div>
+      )}
       {isLoading ? (
         <Skeleton />
       ) : isError ? (
@@ -68,13 +127,14 @@ const Questions = ({
         >
           Couldn’t load questions. Try again
         </button>
-      ) : !data?.length ? (
-        <Empty text={current.empty} />
+      ) : !questions.length ? (
+        <Empty text={emptyText} />
       ) : (
         <div className='grid grid-cols-1 gap-3 xl:grid-cols-2'>
-          {data.map((q) => (
+          {questions.map((q) => (
             <QuestionCard
-              key={q.id}
+              // A question's id changes after the first pick on its market; marketId doesn't.
+              key={q.marketId || q.id}
               q={q}
               slug={t.slug}
               joined={t.me.joined}
@@ -86,6 +146,8 @@ const Questions = ({
           ))}
         </div>
       )}
+      {hasNextPage && <div ref={sentinelRef} aria-hidden className='h-px' />}
+      {isFetchingNextPage && <Skeleton rows={1} />}
     </div>
   )
 }
