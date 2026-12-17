@@ -1,7 +1,12 @@
 import { HugeiconsIcon } from '@hugeicons/react'
 import { GiftIcon } from '@hugeicons/core-free-icons'
 import type { CurrentBonus } from '../../types/bonus.types'
-import { EXCHANGE_BONUS_WIN_COPY, formatKobo } from '../../utils/bonus'
+import {
+  EXCHANGE_BONUS_WIN_COPY,
+  bonusWhereCopy,
+  bonusWinningsCapCopy,
+  formatKobo,
+} from '../../utils/bonus'
 
 const daysLeftText = (b: CurrentBonus) =>
   b.daysLeft == null
@@ -13,9 +18,10 @@ const daysLeftText = (b: CurrentBonus) =>
 /**
  * "Use bonus" on the Exchange slip, with a picker when the player holds more
  * than one bonus that can bet. The list is `GET /bonuses/awards` with status
- * ACTIVE, in the order bets use them (earliest expiry first), so the first
- * is the backend's own default. One bonus pays the whole stake: no mixing
- * bonuses, or bonus and cash, in one bet.
+ * ACTIVE, earliest expiry first. With no pick, the server pays with the first
+ * bonus allowed on this market, which may not be the first in the list: the
+ * slip passes the one the quote names. One bonus pays the whole stake: no
+ * mixing bonuses, or bonus and cash, in one bet.
  */
 const ExchangeBonusPicker = ({
   bonuses,
@@ -24,18 +30,23 @@ const ExchangeBonusPicker = ({
   pickedId,
   onPick,
   disabledReason,
+  payingTitle,
 }: {
   bonuses: CurrentBonus[]
   on: boolean
   onToggle: (on: boolean) => void
+  /** The bonus that pays: the player's pick, else the one the quote named. */
   pickedId: string | null
   onPick: (id: string) => void
   /** Why bonus can't be used on this slip right now (e.g. this outcome). */
   disabledReason?: string | null
+  /** The paying bonus's title as the quote gave it. */
+  payingTitle?: string | null
 }) => {
   if (bonuses.length === 0) return null
   const picked = bonuses.find((b) => b.id === pickedId) ?? bonuses[0]
   const checked = on
+  const cap = bonusWinningsCapCopy(picked)
 
   return (
     <div className='flex flex-col gap-2 rounded-lg border border-brand-green/40 bg-surface-success/40 px-3 py-2.5'>
@@ -105,11 +116,17 @@ const ExchangeBonusPicker = ({
             {disabledReason}
           </p>
         ) : (
-          <p className='text-xs text-neutral-10'>
-            Paid with{' '}
-            <span className='font-semibold text-black'>{picked.display?.title || picked.title}</span>
-            . {EXCHANGE_BONUS_WIN_COPY}
-          </p>
+          <div className='flex flex-col gap-1 text-xs text-neutral-10'>
+            <p>
+              Paid with{' '}
+              <span className='font-semibold text-black'>
+                {payingTitle || picked.display?.title || picked.title}
+              </span>
+              . {EXCHANGE_BONUS_WIN_COPY}
+            </p>
+            <p>{bonusWhereCopy(picked.rules.marketKinds)}</p>
+            {cap && <p className='font-medium text-black'>{cap}</p>}
+          </div>
         ))}
     </div>
   )

@@ -164,11 +164,15 @@ const ERROR_TEXT: Record<string, string> = {
 
 /** The server's code and a readable message for an Exchange error. */
 export const exchangeError = (error: unknown, fallback: string) => {
-  if (!isAxiosError(error)) return { code: null, message: fallback }
-  const data = error.response?.data as { code?: string; message?: string } | undefined
+  if (!isAxiosError(error)) return { code: null, message: fallback, reason: null }
+  const data = error.response?.data as
+    | { code?: string; message?: string; reason?: unknown }
+    | undefined
   const code = data?.code ?? null
   return {
     code,
     message: accountRefusalText(data) ?? (code && ERROR_TEXT[code]) ?? data?.message ?? fallback,
+    /** A bonus refusal's own words, naming the rule it broke. */
+    reason: typeof data?.reason === 'string' ? data.reason : null,
   }
 }

@@ -42,6 +42,26 @@ export interface BonusRules {
   maxStakeKobo: string | null
   defaultUseBonus: boolean
   cashOutAllowed: boolean
+  /** Where this bonus can be bet. Build "where it works" from this; never
+   *  hardcode it. Missing on older bonuses / before the campaign rules. */
+  marketKinds?: BonusMarketKind[]
+}
+
+/** The kinds of market a bonus can be bet on. */
+export type BonusMarketKind = 'SPORTS' | 'AI' | 'CRYPTO_ROUNDS' | 'SANTIBET' | 'POLYMARKET'
+
+/**
+ * Where the bonus credit has gone, in kobo. granted = available + reserved +
+ * used + expired. `refunded` is extra information: never add it in.
+ */
+export interface BonusAmounts {
+  grantedKobo: string
+  availableKobo: string
+  /** Staked in open bonus bets. */
+  reservedKobo: string
+  usedKobo: string
+  expiredKobo: string
+  refundedKobo: string
 }
 
 export interface BonusDisplay {
@@ -82,6 +102,11 @@ export interface CurrentBonus {
   daysLeft: number | null
   rules: BonusRules
   display: BonusDisplay
+  amounts?: BonusAmounts
+  /** Total profit this bonus can pay. Null: no cap. */
+  maxWinningsKobo?: string | null
+  /** Of that cap, what's left. Null: no cap. */
+  winningsLeftKobo?: string | null
 }
 
 export interface CurrentBonusResponse {

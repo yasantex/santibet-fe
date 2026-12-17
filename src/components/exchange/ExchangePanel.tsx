@@ -152,10 +152,15 @@ const ExchangePanel = ({
     : []
   const [bonusChoice, setBonusChoice] = useState<boolean | null>(null)
   const [pickedBonusId, setPickedBonusId] = useState<string | null>(null)
-  const pickedBonus =
-    bettableBonuses.find((b) => b.id === pickedBonusId) ?? bettableBonuses[0] ?? null
+  const chosenBonus = bettableBonuses.find((b) => b.id === pickedBonusId) ?? null
   const bonusOn =
-    !!pickedBonus && (bonusChoice ?? bettableBonuses[0]?.rules.defaultUseBonus ?? false)
+    bettableBonuses.length > 0 &&
+    (bonusChoice ?? bettableBonuses[0]?.rules.defaultUseBonus ?? false)
+  // Only the player's own pick is sent. Without one the server pays with the
+  // first bonus allowed on this market, which the quote names.
+  const bonusFields = bonusOn
+    ? { useBonus: true, ...(chosenBonus ? { userBonusId: chosenBonus.id } : {}) }
+    : { useBonus: false }
   const { mutateAsync: placeOrder, isPending } = usePlaceExchangeOrder()
   const { positions } = useExchangePositions(market.id, {
     enabled: isSignedIn,
@@ -211,8 +216,7 @@ const ExchangePanel = ({
           outcomeId: outcome.outcomeId,
           quantity: shares,
           limitPriceMinor: String(limitMinor),
-          useBonus: bonusOn,
-          ...(bonusOn && pickedBonus ? { userBonusId: pickedBonus.id } : {}),
+          ...bonusFields,
         }
       : null
   const [debouncedQuoteBody] = useDebounce(quoteBody, 400)
@@ -224,8 +228,18 @@ const ExchangePanel = ({
       ? quoteData
       : null
 
+  // The bonus that pays: the player's pick, else the one the quote named,
+  // else (before a quote) the first in the list.
+  const pickedBonus =
+    chosenBonus ??
+    bettableBonuses.find((b) => b.id === quote?.bonus?.userBonusId) ??
+    bettableBonuses[0] ??
+    null
+  // Bonus bets on shares have no placement fee (the quote's `feeMinor` is "0").
+  const quotedFee = quote ? Number(quote.feeMinor) : 0
+
   // Why the picked bonus can't pay for this bet, if it can't. Limits apply to
-  // the stake (shares × price); the balance has to cover stake plus fee.
+  // the stake (shares × price); the balance has to cover stake plus any fee.
   const bonusRuleMin = Number(pickedBonus?.rules.minStakeKobo ?? 0)
   const bonusRuleMax = Number(pickedBonus?.rules.maxStakeKobo ?? 0)
   const bonusNeedMinor = quote ? Number(quote.totalMinor) : holdMinor
@@ -235,7 +249,7 @@ const ExchangePanel = ({
       ? (bonusReasonText(quote.bonus.code, quote.bonus.reason) ??
         'This bet can’t use bonus credit.')
       : bonusNeedMinor > Number(pickedBonus?.balanceKobo ?? 0)
-        ? `Not enough bonus credit for this stake${quote ? ' and its fee' : ''}. Bonus and cash can’t be mixed in one bet.`
+        ? `Not enough bonus credit for this stake${quotedFee > 0 ? ' and its fee' : ''}. Bonus and cash can’t be mixed in one bet.`
         : shares > 0 && bonusRuleMin > 0 && holdMinor < bonusRuleMin
           ? `The smallest bonus bet is ${formatKobo(bonusRuleMin)}.`
           : bonusRuleMax > 0 && holdMinor > bonusRuleMax
@@ -277,8 +291,7 @@ const ExchangePanel = ({
         clientOrderId: pendingKey.current,
         // Always explicit, so the server never falls back to a bonus default
         // the slip didn't show.
-        useBonus: bonusOn,
-        ...(bonusOn && pickedBonus ? { userBonusId: pickedBonus.id } : {}),
+        ...bonusFields,
       })
       pendingKey.current = null
       setLastOrder(order)
@@ -293,7 +306,7 @@ const ExchangePanel = ({
               : `Nothing matched at your price`,
       )
     } catch (err) {
-      const { code, message } = exchangeError(err, 'Unable to place order')
+      const { code, message, reason } = exchangeError(err, 'Unable to place order')
       // A refusal is final for this key; a network failure keeps it so a
       // retry can't fill twice.
       if (code) pendingKey.current = null
@@ -304,7 +317,7 @@ const ExchangePanel = ({
         setPickedBonusId(null)
         void queryClient.invalidateQueries({ queryKey: BONUS_KEY })
       }
-      setError(isBonusErrorCode(code) ? (bonusReasonText(code, message) ?? message) : message)
+      setError(isBonusErrorCode(code) ? (bonusReasonText(code, reason ?? message) ?? message) : message)
     }
   }
 
@@ -548,6 +561,7 @@ const ExchangePanel = ({
                 setPickedBonusId(id)
               }}
               disabledReason={bonusBlocked}
+              payingTitle={chosenBonus ? null : quote?.bonus?.title}
             />
           )}
 
@@ -601,7 +615,8 @@ const ExchangePanel = ({
                 <Line
                   label='Purchase fee'
                   tip={TERM_TIPS.purchaseFee}
-                  value={formatMinor(quote.feeMinor)}
+                  value={bonusOn && quotedFee === 0 ? 'None' : formatMinor(quote.feeMinor)}
+                  hint={bonusOn && quotedFee === 0 ? 'No fee on bonus bets.' : undefined}
                 />
                 {quote.charges.map((c) => (
                   <Line
@@ -629,7 +644,11 @@ const ExchangePanel = ({
                 <>
                   <Line
                     label='Paid with'
-                    value={pickedBonus.display?.title || pickedBonus.title}
+                    value={
+                      (!chosenBonus && quote?.bonus?.title) ||
+                      pickedBonus.display?.title ||
+                      pickedBonus.title
+                    }
                   />
                   <Line
                     label='Withdrawable profit if it wins'

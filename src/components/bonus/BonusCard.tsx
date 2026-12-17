@@ -8,7 +8,7 @@ import {
   UserCheck01Icon,
 } from '@hugeicons/core-free-icons'
 import { Button } from '../globals/Button'
-import type { CurrentBonus } from '../../types/bonus.types'
+import type { BonusAmounts, CurrentBonus } from '../../types/bonus.types'
 import {
   EXCHANGE_MARKETS_PATH,
   bonusGoalCopy,
@@ -75,6 +75,39 @@ const ProgressLine = ({ bonus }: { bonus: CurrentBonus }) => {
       <span className='font-semibold text-black'>
         {Math.round(bonus.progress.percent)}%
       </span>
+    </div>
+  )
+}
+
+/**
+ * Where the credit has gone. granted = available + in open bets + used +
+ * expired; refunded is shown apart, as information, and never added in.
+ */
+const AmountsBreakdown = ({ amounts }: { amounts: BonusAmounts }) => {
+  const rows: [string, string][] = [
+    ['Available', amounts.availableKobo],
+    ['In open bets', amounts.reservedKobo],
+    ['Used', amounts.usedKobo],
+    ['Expired', amounts.expiredKobo],
+  ]
+  return (
+    <div className='flex flex-col gap-1.5 rounded-lg bg-white p-3 text-xs'>
+      <div className='flex justify-between font-semibold text-black'>
+        <span>Granted</span>
+        <span>{formatKobo(amounts.grantedKobo)}</span>
+      </div>
+      {rows.map(([label, kobo]) => (
+        <div key={label} className='flex justify-between text-neutral-10'>
+          <span>{label}</span>
+          <span className='font-semibold text-black'>{formatKobo(kobo)}</span>
+        </div>
+      ))}
+      {koboToNumber(amounts.refundedKobo) > 0 && (
+        <p className='mt-1 border-t border-border/60 pt-1.5 text-neutral-10'>
+          {formatKobo(amounts.refundedKobo)} came back to your bonus from cancelled,
+          unmatched or voided bets. It’s already counted above.
+        </p>
+      )}
     </div>
   )
 }
@@ -173,6 +206,8 @@ const BonusCard = ({ bonus, compact = false }: BonusCardProps) => {
           )}
         </div>
       )}
+
+      {!compact && bonus.amounts && <AmountsBreakdown amounts={bonus.amounts} />}
 
       {!compact && bonus.openBets.count > 0 && (
         <p className='text-xs text-neutral-10'>

@@ -62,12 +62,20 @@ interface SportsExchangeSlipProps {
 /** Quote refusals worth showing under the stake (the slip checks the rest). */
 const QUOTE_CODES = new Set(['ODDS_INVALID', 'ODDS_OUT_OF_RANGE', 'STAKE_TOO_SMALL', 'STAKE_INVALID'])
 
-/** A bonus refusal in the player's words. These bets have no placement fee,
- *  so the shared "stake and its purchase fee" line doesn't fit here. */
-const bonusText = (code: string | null, message: string, back: boolean) =>
-  code === BONUS_INSUFFICIENT_BALANCE_CODE
-    ? `Not enough bonus credit for this ${back ? 'stake' : 'liability'}.`
-    : (bonusReasonText(code, message) ?? message)
+/** A bonus refusal in the player's words: the server's `reason` (it names
+ *  the rule), else ours. A lay pays its liability, not its stake. */
+const bonusText = (
+  code: string | null,
+  details: Record<string, unknown>,
+  message: string,
+  back: boolean,
+) => {
+  const reason = typeof details.reason === 'string' ? details.reason : null
+  if (!reason && code === BONUS_INSUFFICIENT_BALANCE_CODE) {
+    return `Not enough bonus credit for this ${back ? 'stake' : 'liability'}.`
+  }
+  return bonusReasonText(code, reason ?? message) ?? message
+}
 
 /** Odds to start from: the best on offer for that side, else the reference. */
 const startOdds = (book: MarketBookView, outcomeId: string | undefined, side: BackLay) => {
@@ -140,12 +148,15 @@ const SportsExchangeSlip = ({
   const bettableBonuses = activeBonuses.filter((b) => b.canBet && !b.kycRequired)
   const [bonusChoice, setBonusChoice] = useState<boolean | null>(null)
   const [pickedBonusId, setPickedBonusId] = useState<string | null>(null)
-  const pickedBonus =
-    bettableBonuses.find((b) => b.id === pickedBonusId) ?? bettableBonuses[0] ?? null
+  const chosenBonus = bettableBonuses.find((b) => b.id === pickedBonusId) ?? null
   const bonusOn =
-    !!pickedBonus && (bonusChoice ?? bettableBonuses[0]?.rules.defaultUseBonus ?? false)
-  const bonusFields =
-    bonusOn && pickedBonus ? { useBonus: true, userBonusId: pickedBonus.id } : { useBonus: false }
+    bettableBonuses.length > 0 &&
+    (bonusChoice ?? bettableBonuses[0]?.rules.defaultUseBonus ?? false)
+  // Only the player's own pick is sent. Without one the server pays with the
+  // first bonus allowed on this market, which the quote names.
+  const bonusFields = bonusOn
+    ? { useBonus: true, ...(chosenBonus ? { userBonusId: chosenBonus.id } : {}) }
+    : { useBonus: false }
 
   const { mutateAsync: place, isPending } = usePlaceSportsExchangeOrder()
   const { mutateAsync: cancel, isPending: cancelling } = useCancelSportsExchangeOrder()
@@ -201,7 +212,7 @@ const SportsExchangeSlip = ({
   const quoteRefusal = (() => {
     if (!current || !quoteError) return null
     const e = betError(quoteError, '')
-    if (isBonusErrorCode(e.code)) return bonusText(e.code, e.message, back)
+    if (isBonusErrorCode(e.code)) return bonusText(e.code, e.details, e.message, back)
     return e.code && QUOTE_CODES.has(e.code) ? e.message : null
   })()
   const quotedLiability = quote?.liabilityMinor != null ? Number(quote.liabilityMinor) : null
@@ -211,6 +222,14 @@ const SportsExchangeSlip = ({
       ? Number(quote.netPayoutMinor) -
         (back ? Number(quote.stakeMinor) : (quotedLiability ?? toMinorUnits(liability)))
       : null
+
+  // The bonus that pays: the player's pick, else the one the quote named,
+  // else (before a quote) the first in the list.
+  const pickedBonus =
+    chosenBonus ??
+    bettableBonuses.find((b) => b.id === quote?.bonus?.userBonusId) ??
+    bettableBonuses[0] ??
+    null
 
   // Why the picked bonus can't pay for this bet, if it can't. It pays the
   // stake on a back and the liability on a lay; the server's quote says the
@@ -282,7 +301,7 @@ const SportsExchangeSlip = ({
       }
       setError({
         code: e.code,
-        message: isBonusErrorCode(e.code) ? bonusText(e.code, e.message, back) : e.message,
+        message: isBonusErrorCode(e.code) ? bonusText(e.code, e.details, e.message, back) : e.message,
       })
     }
   }
@@ -458,6 +477,7 @@ const SportsExchangeSlip = ({
                 setPickedBonusId(id)
               }}
               disabledReason={bonusBlocked}
+              payingTitle={chosenBonus ? null : quote?.bonus?.title}
             />
           )}
 
@@ -524,7 +544,14 @@ const SportsExchangeSlip = ({
                 // bonus stake (or liability) is used up either way. The figure
                 // comes from the server only: never worked out here.
                 <>
-                  <Line label='Paid with' value={pickedBonus.display?.title || pickedBonus.title} />
+                  <Line
+                    label='Paid with'
+                    value={
+                      (!chosenBonus && quote?.bonus?.title) ||
+                      pickedBonus.display?.title ||
+                      pickedBonus.title
+                    }
+                  />
                   <Line
                     label={`Withdrawable profit if it ${back ? 'happens' : 'doesn’t happen'}`}
                     value={quote ? formatMinor(quote.netPayoutMinor) : '-'}
