@@ -186,7 +186,7 @@ const BonusCard = ({ bonus, compact = false }: BonusCardProps) => {
       {!compact && isPlaythrough && !bonus.kycRequired && (
         <p className='text-xs text-neutral-10'>
           Turn on <span className='font-semibold text-black'>Use bonus</span>{' '}
-          on an Exchange bet slip to stake this credit.
+          on a Peer bet slip to stake this credit.
         </p>
       )}
 
@@ -203,7 +203,7 @@ const BonusCard = ({ bonus, compact = false }: BonusCardProps) => {
           !bonus.kycRequired && (
             <Button
               type='button'
-              text='Find an Exchange market'
+              text='Find a Peer market'
               variation='primary'
               size='medium'
               className='w-fit!'

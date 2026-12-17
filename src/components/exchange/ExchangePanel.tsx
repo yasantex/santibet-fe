@@ -10,6 +10,9 @@ import SuspendedHint from '../globals/SuspendedHint'
 import TeamLogo from '../markets/TeamLogo'
 import ExchangeOrderBook from './ExchangeOrderBook'
 import ExchangeBonusPicker from '../bonus/ExchangeBonusPicker'
+import InfoTip from '../globals/InfoTip'
+import { Line } from '../house/SlipParts'
+import { TERM_TIPS, sharesTip } from '../../utils/glossary'
 import { useDebounce } from 'use-debounce'
 import { useBonusAwards } from '../../data_layer/bonuses'
 import { BONUS_KEY } from '../../data_layer/queryKeys'
@@ -62,30 +65,6 @@ import type {
 const QUICK_STAKES = [100, 200, 500, 1000]
 // Prices move in whole naira (1% of a ₦100 share).
 const PRICE_STEP_MINOR = 100
-
-const Line = ({
-  label,
-  value,
-  hint,
-  tone = 'text-black',
-  big,
-}: {
-  label: string
-  value: string
-  hint?: string
-  tone?: string
-  big?: boolean
-}) => (
-  <div className='flex justify-between gap-3'>
-    <span className={big ? `font-medium ${tone}` : 'text-neutral-10'}>
-      {label}
-      {hint && <span className='block text-[11px] font-normal text-placeholder'>{hint}</span>}
-    </span>
-    <span className={`shrink-0 text-right font-bold ${big ? 'text-lg' : ''} ${tone}`}>
-      {value}
-    </span>
-  </div>
-)
 
 interface ExchangePanelProps {
   market: UiMarket
@@ -378,11 +357,11 @@ const ExchangePanel = ({
         <div className='flex flex-col gap-3 rounded-2xl border border-border bg-card p-4'>
           {!isSignedIn ? (
             <p className='py-6 text-center text-sm text-neutral-10'>
-              Sign in to see your Exchange bets.
+              Sign in to see your Peer bets.
             </p>
           ) : mineCount === 0 ? (
             <p className='py-6 text-center text-sm text-neutral-10'>
-              No Exchange bets on this market yet.
+              No Peer bets on this market yet.
             </p>
           ) : (
             <>
@@ -425,7 +404,7 @@ const ExchangePanel = ({
                 {market.title}
               </p>
               <p className='text-xs text-neutral-10'>
-                Exchange · matched with other customers
+                Peer · matched with other customers
               </p>
             </div>
             <div className='flex items-center gap-2 rounded-xl bg-white p-2'>
@@ -475,7 +454,7 @@ const ExchangePanel = ({
           {/* Price */}
           <div className='flex items-center justify-between gap-3'>
             <span className='text-sm font-medium text-black'>
-              Your price
+              Your price <InfoTip text={TERM_TIPS.yourPrice} label='What Your price means' />
               <span className='block text-[11px] font-normal text-neutral-10'>
                 Most you’ll pay per share
               </span>
@@ -576,31 +555,37 @@ const ExchangePanel = ({
           <div className='grid grid-cols-2 gap-1 rounded-lg bg-white p-1'>
             {(
               [
-                ['GTC', 'Keep unmatched waiting'],
-                ['IOC', 'Cancel unmatched'],
+                ['GTC', 'Keep unmatched waiting', TERM_TIPS.keepWaiting],
+                ['IOC', 'Cancel unmatched', TERM_TIPS.cancelUnmatched],
               ] as const
-            ).map(([tif, text]) => (
+            ).map(([tif, text, tip]) => (
               <button
                 key={tif}
                 type='button'
                 onClick={() => setTimeInForce(tif)}
-                className={`rounded-md py-1.5 text-[11px] font-semibold transition-colors ${
+                className={`flex items-center justify-center gap-1 rounded-md py-1.5 text-[11px] font-semibold transition-colors ${
                   timeInForce === tif
                     ? 'bg-hover text-black'
                     : 'text-neutral-10 hover:text-black'
                 }`}
               >
                 {text}
+                <InfoTip text={tip} label={`What ${text} means`} size={12} />
               </button>
             ))}
           </div>
 
           {/* Breakdown */}
           <div className='flex flex-col gap-1.5 text-sm'>
-            <Line label='Shares' value={shares > 0 ? shares.toLocaleString() : '-'} />
+            <Line
+              label='Shares'
+              tip={sharesTip(formatMinor(payoutUnit))}
+              value={shares > 0 ? shares.toLocaleString() : '-'}
+            />
             {shares > 0 && (
               <Line
                 label='Matched now'
+                tip={TERM_TIPS.matchedNow}
                 value={`${preview.matchNow.toLocaleString()} of ${shares.toLocaleString()}`}
                 hint={
                   preview.waits > 0
@@ -613,11 +598,16 @@ const ExchangePanel = ({
             )}
             {quote ? (
               <>
-                <Line label='Purchase fee' value={formatMinor(quote.feeMinor)} />
+                <Line
+                  label='Purchase fee'
+                  tip={TERM_TIPS.purchaseFee}
+                  value={formatMinor(quote.feeMinor)}
+                />
                 {quote.charges.map((c) => (
                   <Line
                     key={c.code}
                     label={c.label}
+                    tip={TERM_TIPS.commission}
                     value={`− ${formatMinor(c.amountMinor)}`}
                     hint={`${c.rateBps / 100}% of profit, if it wins`}
                   />
@@ -626,6 +616,7 @@ const ExchangePanel = ({
             ) : (
               <Line
                 label='Purchase fee'
+                tip={TERM_TIPS.purchaseFee}
                 value='Added on top'
                 hint='The exact fee shows on your order.'
               />
@@ -716,7 +707,7 @@ const ExchangePanel = ({
                   ? 'Sign in to bet'
                   : short
                     ? 'Add funds'
-                    : (blocked ?? (bonusOn ? 'Place Bet with bonus' : 'Place Bet (Exchange)'))
+                    : (blocked ?? (bonusOn ? 'Place Bet with bonus' : 'Place Bet (Peer)'))
             }
             variation='primary'
             size='large'

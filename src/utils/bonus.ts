@@ -110,20 +110,21 @@ export const PROFIT_BONUS_WINNINGS_COPY =
 export const COMBO_CASH_ONLY_COPY =
   'Combo bets use cash only. Bonus credit applies to single YES/NO bets only.'
 
-/** Shown when bonus credit would back both sides of a market. */
+/** Shown when bonus credit would back both sides of a market. Cash on the
+ *  other side is refused too (Exchange and House), so no "use cash" advice. */
 export const BONUS_ONE_SIDE_COPY =
-  'Bonus credit can back only one side of a market. Use cash to bet on the other side.'
+  'Bonus credit can back only one side of a market.'
 
 /** API code for backing both sides of a market while a bonus is live. */
 export const BONUS_OPPOSITE_SIDE_CODE = 'BONUS_OPPOSITE_SIDE'
 
 /**
- * Where bonus credit works: only share BUYs on two-way Polymarket markets
- * with no `bookId`. House bets and every book bet are cash only.
- * Wording pending Product approval (Timi's suggestion, 14 Dec).
+ * Where bonus credit works: share BUYs on two-way Polymarket markets, and
+ * back/lay on every Exchange book (sports, AI, SantiBet's own markets,
+ * crypto rounds). House bets and combos are cash only.
  */
 export const BONUS_EXCHANGE_ONLY_COPY =
-  'Bonus credit can only be used on selected Exchange markets.'
+  'Bonus credit can be used on Peer markets. House bets and combos use cash only.'
 
 /** What happens to a bonus stake that never becomes a bet. Pending Product. */
 export const BONUS_REFUND_COPY =

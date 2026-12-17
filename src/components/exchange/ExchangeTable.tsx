@@ -1,5 +1,5 @@
-import { HugeiconsIcon } from '@hugeicons/react'
-import { InformationCircleIcon } from '@hugeicons/core-free-icons'
+import InfoTip from '../globals/InfoTip'
+import { TERM_TIPS } from '../../utils/glossary'
 import TeamLogo from '../markets/TeamLogo'
 import { useOddsFormat } from '../../hooks/useOddsFormat'
 import {
@@ -100,13 +100,8 @@ const rowDepth = (row: ExchangeTableRow) => {
 
 const Header = ({ title }: { title: string }) => (
   <div className='flex items-center gap-2'>
-    <h2 className='text-base font-bold text-black'>{title} – Exchange</h2>
-    <span
-      title='Prices other customers are offering. SantiBet never takes the other side.'
-      className='text-neutral-10'
-    >
-      <HugeiconsIcon icon={InformationCircleIcon} size={16} />
-    </span>
+    <h2 className='text-base font-bold text-black'>{title} – Peer</h2>
+    <InfoTip text={TERM_TIPS.peerPricesTable} label='What these prices are' size={16} />
   </div>
 )
 

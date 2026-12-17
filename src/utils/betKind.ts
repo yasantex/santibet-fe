@@ -8,7 +8,7 @@ import type {
 /** What each kind of bet is called on screen (slip, history, tabs). */
 export const BET_KIND_LABEL: Record<BetKind, string> = {
   HOUSE: 'vs SantiBet',
-  EXCHANGE: 'Exchange',
+  EXCHANGE: 'Peer',
   POOL: 'Pool',
   FIXED_ODDS: 'Fixed odds',
   COMBO: 'Combo',
@@ -40,13 +40,14 @@ export const betKindOf = (bet: Bet | BetPosition): BetKind => {
 /** The Bet History tabs, in order. Exchange bets come from their own lists. */
 export type BetKindTab = 'all' | BetKindFilter | 'exchange'
 
-export const BET_KIND_TABS: { value: BetKindTab; label: string }[] = [
+/** `tip`: what the kind means, for the tab's info icon. */
+export const BET_KIND_TABS: { value: BetKindTab; label: string; tip?: string }[] = [
   { value: 'all', label: 'All' },
-  { value: 'house', label: BET_KIND_LABEL.HOUSE },
-  { value: 'exchange', label: BET_KIND_LABEL.EXCHANGE },
-  { value: 'combo', label: BET_KIND_LABEL.COMBO },
-  { value: 'pool', label: BET_KIND_LABEL.POOL },
-  { value: 'fixed_odds', label: BET_KIND_LABEL.FIXED_ODDS },
+  { value: 'house', label: BET_KIND_LABEL.HOUSE, tip: BET_KIND_HINT.HOUSE },
+  { value: 'exchange', label: BET_KIND_LABEL.EXCHANGE, tip: BET_KIND_HINT.EXCHANGE },
+  { value: 'combo', label: BET_KIND_LABEL.COMBO, tip: BET_KIND_HINT.COMBO },
+  { value: 'pool', label: BET_KIND_LABEL.POOL, tip: BET_KIND_HINT.POOL },
+  { value: 'fixed_odds', label: BET_KIND_LABEL.FIXED_ODDS, tip: BET_KIND_HINT.FIXED_ODDS },
 ]
 
 export const isBetKindTab = (v: string | null): v is BetKindTab =>
@@ -65,12 +66,12 @@ export const LOBBY_BET_KIND: Record<Exclude<LobbyBetTab, 'all'>, BetKind> = {
   fixed_odds: 'FIXED_ODDS',
 }
 
-export const LOBBY_BET_TABS: { value: LobbyBetTab; label: string }[] = [
+export const LOBBY_BET_TABS: { value: LobbyBetTab; label: string; tip?: string }[] = [
   { value: 'all', label: 'All' },
-  { value: 'house', label: BET_KIND_LABEL.HOUSE },
-  { value: 'exchange', label: BET_KIND_LABEL.EXCHANGE },
-  { value: 'pool', label: BET_KIND_LABEL.POOL },
-  { value: 'fixed_odds', label: BET_KIND_LABEL.FIXED_ODDS },
+  { value: 'house', label: BET_KIND_LABEL.HOUSE, tip: BET_KIND_HINT.HOUSE },
+  { value: 'exchange', label: BET_KIND_LABEL.EXCHANGE, tip: BET_KIND_HINT.EXCHANGE },
+  { value: 'pool', label: BET_KIND_LABEL.POOL, tip: BET_KIND_HINT.POOL },
+  { value: 'fixed_odds', label: BET_KIND_LABEL.FIXED_ODDS, tip: BET_KIND_HINT.FIXED_ODDS },
 ]
 
 export const isLobbyBetTab = (v: string | null): v is LobbyBetTab =>

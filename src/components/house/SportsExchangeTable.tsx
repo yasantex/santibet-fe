@@ -1,5 +1,5 @@
-import { HugeiconsIcon } from '@hugeicons/react'
-import { InformationCircleIcon } from '@hugeicons/core-free-icons'
+import InfoTip from '../globals/InfoTip'
+import { TERM_TIPS } from '../../utils/glossary'
 import TeamLogo from '../markets/TeamLogo'
 import { useOddsFormat } from '../../hooks/useOddsFormat'
 import { formatCompactMinor } from '../../utils/exchange'
@@ -75,13 +75,8 @@ const SportsExchangeTable = ({
   return (
     <section className='flex flex-col gap-3 rounded-2xl border border-border bg-card p-4'>
       <div className='flex items-center gap-2'>
-        <h2 className='text-base font-bold text-black'>{title} – Exchange</h2>
-        <span
-          title='Odds other customers are offering. SantiBet doesn’t take the other side.'
-          className='text-neutral-10'
-        >
-          <HugeiconsIcon icon={InformationCircleIcon} size={16} />
-        </span>
+        <h2 className='text-base font-bold text-black'>{title} – Peer</h2>
+        <InfoTip text={TERM_TIPS.peerOddsTable} label='What these odds are' size={16} />
       </div>
       {!open && (
         <p className='rounded-lg bg-warning/10 px-3 py-2 text-xs font-medium text-black'>

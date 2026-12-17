@@ -145,9 +145,9 @@ export const CASH_OUT_REASON_TEXT: Record<ExchangeCashOutReason, string> = {
 }
 
 const ERROR_TEXT: Record<string, string> = {
-  EXCHANGE_DISABLED: 'The Exchange is switched off for now.',
+  EXCHANGE_DISABLED: 'Peer betting is switched off for now.',
   CASH_OUT_DISABLED: 'Cash Out is switched off for now.',
-  NOT_EXCHANGE_MARKET: 'This market isn’t on the Exchange.',
+  NOT_EXCHANGE_MARKET: 'This market isn’t on Peer.',
   MARKET_NOT_OPEN: 'Trading on this market has closed.',
   ORDER_QUANTITY_INVALID: 'Enter a whole number of shares.',
   ORDER_PRICE_INVALID: 'That price isn’t allowed.',

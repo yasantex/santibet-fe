@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { NAIRA, formatCurrency, sanitizeAmount } from '../../utils/functions'
+import InfoTip from '../globals/InfoTip'
 
 /** Quick stakes, as on the design's slip. */
 const QUICK_STAKES = [100, 200, 500, 1000]
@@ -37,23 +38,32 @@ export const SlipTabs = ({
   </div>
 )
 
-/** Label + right-aligned value, with an optional hint under the label. */
+/** Label + right-aligned value, with an optional hint under the label and an
+ *  optional info icon (`tip`) saying what the term means. */
 export const Line = ({
   label,
   value,
   hint,
+  tip,
   tone = 'text-black',
   big,
 }: {
   label: ReactNode
   value: string
   hint?: string
+  tip?: string
   tone?: string
   big?: boolean
 }) => (
   <div className='flex justify-between gap-3'>
     <span className={big ? `font-medium ${tone}` : 'text-neutral-10'}>
       {label}
+      {tip && (
+        <>
+          {' '}
+          <InfoTip text={tip} label={typeof label === 'string' ? `What ${label} means` : undefined} />
+        </>
+      )}
       {hint && (
         <span className='block text-[11px] font-normal text-placeholder'>{hint}</span>
       )}
@@ -71,6 +81,7 @@ export const StakeField = ({
   onChange,
   available,
   invalid,
+  tip,
 }: {
   label?: string
   value: string
@@ -78,6 +89,8 @@ export const StakeField = ({
   /** Naira; shown under the label when signed in. */
   available?: number | null
   invalid?: boolean
+  /** What the label means, behind an info icon. */
+  tip?: string
 }) => {
   const n = Number(value) || 0
   return (
@@ -85,6 +98,12 @@ export const StakeField = ({
       <div className='flex items-center justify-between gap-3'>
         <span className='text-sm font-medium text-black'>
           {label}
+          {tip && (
+            <>
+              {' '}
+              <InfoTip text={tip} label={`What ${label} means`} />
+            </>
+          )}
           {available != null && (
             <span className='block text-[11px] font-normal text-neutral-10'>
               Available {formatCurrency(available)}

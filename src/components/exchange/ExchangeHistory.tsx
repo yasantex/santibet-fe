@@ -139,7 +139,7 @@ const ExchangeHistory = () => {
             <Skeleton />
           ) : open.length === 0 ? (
             <p className='py-8 text-center text-sm text-neutral-10'>
-              No open Exchange positions.
+              No open Peer positions.
             </p>
           ) : (
             <div className='divide-y divide-border/40'>
@@ -176,7 +176,7 @@ const ExchangeHistory = () => {
             <Skeleton />
           ) : orders.length === 0 && !hasNextPage ? (
             <p className='py-8 text-center text-sm text-neutral-10'>
-              {filter === 'live' ? 'Nothing waiting to match.' : 'No Exchange orders yet.'}
+              {filter === 'live' ? 'Nothing waiting to match.' : 'No Peer orders yet.'}
             </p>
           ) : (
             <div className='divide-y divide-border/40'>

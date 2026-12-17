@@ -267,7 +267,7 @@ export const ExchangePositionRow = ({
               only send the gross figure. */}
           {position.netIfWonMinor != null
             ? Number(position.exchangeCommissionIfWonMinor ?? 0) > 0
-              ? `After charges, including ${formatMinor(position.exchangeCommissionIfWonMinor)} Exchange commission.`
+              ? `After charges, including ${formatMinor(position.exchangeCommissionIfWonMinor)} Peer commission.`
               : 'After charges.'
             : 'Before commission on profit.'}
           {position.soldQuantity > 0 &&
@@ -281,7 +281,7 @@ export const ExchangePositionRow = ({
             Number(position.winningsCommissionMinor) > 0 &&
               `${formatMinor(position.winningsCommissionMinor)} commission on profit`,
             Number(position.exchangeCommissionMinor) > 0 &&
-              `${formatMinor(position.exchangeCommissionMinor)} Exchange commission`,
+              `${formatMinor(position.exchangeCommissionMinor)} Peer commission`,
           ]
             .filter(Boolean)
             .join(' and ')}
