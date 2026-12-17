@@ -21,7 +21,6 @@ import {
   ArrowDown01Icon,
   ArrowLeft01Icon,
   ArrowRight01Icon,
-  HelpCircleIcon,
   Home01Icon,
   Menu01FreeIcons,
   Notification03Icon,
@@ -223,17 +222,6 @@ const CategoryRow = () => {
                 >
                   Tournaments
                 </NavLink>
-                <NavLink
-                  to='/faqs'
-                  onClick={close}
-                  className={({ isActive }) =>
-                    `px-3 py-2 text-left text-sm hover:bg-hover lg:hidden ${
-                      isActive ? 'font-semibold text-black' : 'text-black/60'
-                    }`
-                  }
-                >
-                  FAQs
-                </NavLink>
                 {visibleMoreLinks.map((link) => (
                   <div key={link.href} className='flex flex-col'>
                     <NavLink
@@ -407,16 +395,6 @@ const Header = () => {
               }
             >
               Tournaments
-            </NavLink>
-            <NavLink
-              to='/faqs'
-              aria-label='FAQs'
-              title='FAQs'
-              className={({ isActive }) =>
-                `flex items-center ${isActive ? 'text-black' : 'text-black/60 hover:text-black'}`
-              }
-            >
-              <HugeiconsIcon icon={HelpCircleIcon} size={20} />
             </NavLink>
           </div>
         </div>
