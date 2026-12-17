@@ -6,9 +6,8 @@ import PageNav from '../components/globals/PageNav'
 import { HeroStat, TournamentHero } from '../components/tournaments/TournamentHero'
 import JoinTournamentButton from '../components/tournaments/JoinTournamentButton'
 import TournamentActivity from '../components/tournaments/TournamentActivity'
-import TournamentLeaderboard from '../components/tournaments/TournamentLeaderboard'
-import { PrizesCard, RulesCard } from '../components/tournaments/TournamentInfo'
 import { TournamentsSignedOut } from './Tournaments'
+import Seo from '../seo/Seo'
 import { formatCredits, useTournament } from '../data_layer/tournaments'
 import { formatDate } from '../utils/functions'
 import { useAppSelector } from '../utils/hooks'
@@ -21,11 +20,24 @@ const TournamentDetail = () => {
   const joinRef = useRef<HTMLDivElement>(null)
 
   const crumbs = [{ label: 'Tournaments', href: '/tournaments' }, { label: t?.name ?? '' }]
+  // Tab title from the tournament's name once it loads. Players-only, so not indexed.
+  const seo = (
+    <Seo
+      title={t?.name || 'Tournament'}
+      description={
+        t?.description ||
+        'A free-to-play SantiBet prediction tournament. Call real markets with free credits and climb the leaderboard.'
+      }
+      path={slug ? `/tournaments/${slug}` : undefined}
+      noindex
+    />
+  )
   const wrap = 'mx-auto flex w-full max-w-6xl flex-col gap-6 px-3 pt-4 pb-10 md:gap-8 md:px-8'
 
   if (!user) {
     return (
       <div className={wrap}>
+        {seo}
         <PageNav crumbs={crumbs.slice(0, 1)} />
         <TournamentsSignedOut />
       </div>
@@ -34,6 +46,7 @@ const TournamentDetail = () => {
   if (isLoading) {
     return (
       <div className={wrap}>
+        {seo}
         <div className='h-64 animate-pulse rounded-3xl bg-hover' />
         <div className='h-96 animate-pulse rounded-2xl bg-hover' />
       </div>
@@ -42,6 +55,7 @@ const TournamentDetail = () => {
   if (isError || !t) {
     return (
       <div className={`${wrap} items-center py-20 text-center`}>
+        {seo}
         <p className='text-sm text-neutral-10'>We couldn’t load this tournament.</p>
         <button type='button' onClick={() => void refetch()} className='text-sm font-semibold underline'>
           Try again
@@ -60,6 +74,7 @@ const TournamentDetail = () => {
 
   return (
     <div className={wrap}>
+      {seo}
       <PageNav crumbs={crumbs} />
 
       <TournamentHero
@@ -99,14 +114,9 @@ const TournamentDetail = () => {
         </div>
       )}
 
-      <div className='grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]'>
-        <TournamentActivity t={t} onJoinNeeded={promptJoin} />
-        <aside className='flex flex-col gap-6'>
-          <TournamentLeaderboard slug={t.slug} />
-          <PrizesCard t={t} />
-          <RulesCard t={t} />
-        </aside>
-      </div>
+      {/* Full width: the leaderboard, prizes and rules are tabs beside the
+          questions, not a side column a long list leaves behind. */}
+      <TournamentActivity t={t} onJoinNeeded={promptJoin} />
     </div>
   )
 }
