@@ -14,7 +14,7 @@ import InfoTip from '../globals/InfoTip'
 import { Line } from '../house/SlipParts'
 import { TERM_TIPS, sharesTip } from '../../utils/glossary'
 import { useDebounce } from 'use-debounce'
-import { useBonusAwards } from '../../data_layer/bonuses'
+import { useBonusAwards, useBonusEligibility } from '../../data_layer/bonuses'
 import { BONUS_KEY } from '../../data_layer/queryKeys'
 import {
   BONUS_NOT_ACTIVE_CODE,
@@ -142,16 +142,23 @@ const ExchangePanel = ({
   // Bonus credit: a share BUY on a market with no book can be paid with one
   // bonus. The picker lists ACTIVE bonuses in the order bets use them; the
   // first is the backend's default. One bonus pays the whole stake plus fee
-  // (no mixing). Outcomes aren't greyed from /bonuses/eligibility yet: it
-  // wrongly refuses every market until a backend fix lands (then a market
-  // that can't take bonus answers BONUS_MARKET_NOT_ELIGIBLE).
+  // (no mixing). /bonuses/eligibility greys the outcomes it can't back.
   const queryClient = useQueryClient()
   const { active: activeBonuses } = useBonusAwards(isSignedIn && bonusAllowed)
-  const bettableBonuses = bonusAllowed
+  const knownBonuses = bonusAllowed
     ? activeBonuses.filter((b) => b.canBet && !b.kycRequired)
     : []
   const [bonusChoice, setBonusChoice] = useState<boolean | null>(null)
   const [pickedBonusId, setPickedBonusId] = useState<string | null>(null)
+  // Which outcomes the bonus can back here (for the picked bonus, else the one
+  // that would pay). No live bonus by the server's count: hide the option
+  // rather than grey every outcome.
+  const { data: eligibility } = useBonusEligibility(
+    market.id,
+    isSignedIn && bonusAllowed && knownBonuses.length > 0,
+    knownBonuses.some((b) => b.id === pickedBonusId) ? (pickedBonusId ?? undefined) : undefined,
+  )
+  const bettableBonuses = eligibility && eligibility.bonus == null ? [] : knownBonuses
   const chosenBonus = bettableBonuses.find((b) => b.id === pickedBonusId) ?? null
   const bonusOn =
     bettableBonuses.length > 0 &&
@@ -161,6 +168,18 @@ const ExchangePanel = ({
   const bonusFields = bonusOn
     ? { useBonus: true, ...(chosenBonus ? { userBonusId: chosenBonus.id } : {}) }
     : { useBonus: false }
+
+  // While "Use bonus" is on: why the bonus can't back this outcome, if it
+  // can't. Eligibility covers backing only, at the current price, so the
+  // quote can still refuse (that shows too).
+  const bonusOutcomeReason = (outcomeId: string) => {
+    // Share buys are always backing.
+    if (!bonusOn || !eligibility?.bonus) return null
+    const o = eligibility.outcomes.find((x) => x.outcomeId === outcomeId)
+    return o && !o.eligible
+      ? (bonusReasonText(o.code, o.reason) ?? 'This bonus can’t back this outcome.')
+      : null
+  }
   const { mutateAsync: placeOrder, isPending } = usePlaceExchangeOrder()
   const { positions } = useExchangePositions(market.id, {
     enabled: isSignedIn,
@@ -248,7 +267,9 @@ const ExchangePanel = ({
     : quote?.bonus && !quote.bonus.eligible
       ? (bonusReasonText(quote.bonus.code, quote.bonus.reason) ??
         'This bet can’t use bonus credit.')
-      : bonusNeedMinor > Number(pickedBonus?.balanceKobo ?? 0)
+      : outcome && bonusOutcomeReason(outcome.outcomeId)
+        ? bonusOutcomeReason(outcome.outcomeId)
+        : bonusNeedMinor > Number(pickedBonus?.balanceKobo ?? 0)
         ? `Not enough bonus credit for this stake${quotedFee > 0 ? ' and its fee' : ''}. Bonus and cash can’t be mixed in one bet.`
         : shares > 0 && bonusRuleMin > 0 && holdMinor < bonusRuleMin
           ? `The smallest bonus bet is ${formatKobo(bonusRuleMin)}.`
@@ -426,16 +447,18 @@ const ExchangePanel = ({
                 {outcomes.map((o, i) => {
                   const active = o.outcomeId === outcome?.outcomeId
                   const tone = outcomeTone(market, o.outcomeId, i)
+                  const noBonus = bonusOutcomeReason(o.outcomeId)
                   return (
                     <button
                       key={o.outcomeId}
                       type='button'
+                      title={noBonus ?? undefined}
                       onClick={() => {
                         setError(null)
                         setLastOrder(null)
                         onSelectOutcome(o.outcomeId)
                       }}
-                      className={`min-w-0 flex-1 truncate rounded-lg border px-2 py-1.5 text-xs font-bold uppercase transition-colors ${
+                      className={`min-w-0 flex-1 truncate rounded-lg border px-2 py-1.5 text-xs font-bold uppercase transition-colors ${noBonus ? 'opacity-50' : ''} ${
                         active
                           ? TONE_STYLES[tone].active
                           : 'border-transparent text-neutral-10 hover:text-black'

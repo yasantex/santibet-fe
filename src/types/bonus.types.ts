@@ -107,6 +107,8 @@ export interface CurrentBonus {
   maxWinningsKobo?: string | null
   /** Of that cap, what's left. Null: no cap. */
   winningsLeftKobo?: string | null
+  /** The promotion version this bonus was granted under. */
+  promotionVersion?: number | null
 }
 
 export interface CurrentBonusResponse {
