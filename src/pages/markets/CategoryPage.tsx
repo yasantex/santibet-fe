@@ -836,7 +836,10 @@ const CategoryPage = () => {
           </div>
         </div>
 
+        {/* Keyed by category: the tabs remember which kinds of bet they've
+            seen, and one category's kinds mustn't carry into the next. */}
         <BetTypeTabs
+          key={active}
           className='-mt-2'
           value={betTab}
           onChange={setBetTab}
