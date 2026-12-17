@@ -139,36 +139,40 @@ const QuestionCard = ({
   }
 
   return (
-    <article className='flex flex-col gap-4 rounded-2xl border border-border bg-white p-4'>
-      <div className='flex items-start justify-between gap-3'>
-        <div className='flex min-w-0 flex-col gap-1'>
-          {q.category && (
-            <span className='text-[11px] font-semibold uppercase tracking-wide text-neutral-10'>
-              {q.category.name}
+    // Three rows on the list's grid (subgrid): title, answers, then the rest.
+    // Each row is as tall as its tallest card in the row, so the answers
+    // line up across cards however many lines a title takes.
+    <article className='row-span-3 grid grid-rows-subgrid gap-4 rounded-2xl border border-border bg-white p-4'>
+      <div className='flex flex-col gap-2'>
+        {/* Category and time share a line, so the title gets the full width. */}
+        {(q.category || q.status !== 'SETTLED') && (
+          <div className='flex min-h-6 items-center justify-between gap-3'>
+            <span className='min-w-0 truncate text-[11px] font-semibold uppercase tracking-wide text-neutral-10'>
+              {q.category?.name}
             </span>
-          )}
-          <h3 className='text-base font-bold leading-snug text-black'>{q.title}</h3>
-        </div>
-        {q.status === 'OPEN' && (
-          <span
-            className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ${
-              countdown.ended ? 'bg-error-bg text-error' : 'bg-hover text-black'
-            }`}
-          >
-            <HugeiconsIcon icon={Clock01Icon} size={13} />
-            {countdown.ended ? 'Closed' : countdown.label}
-          </span>
+            {q.status === 'OPEN' && (
+              <span
+                className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
+                  countdown.ended ? 'bg-error-bg text-error' : 'bg-hover text-black'
+                }`}
+              >
+                <HugeiconsIcon icon={Clock01Icon} size={13} />
+                {countdown.ended ? 'Closed' : countdown.label}
+              </span>
+            )}
+            {q.status === 'LOCKED' && (
+              <span className='shrink-0 rounded-full bg-hover px-2.5 py-0.5 text-xs font-semibold text-neutral-10'>
+                Waiting for result
+              </span>
+            )}
+            {q.status === 'VOID' && (
+              <span className='shrink-0 rounded-full bg-hover px-2.5 py-0.5 text-xs font-semibold text-neutral-10'>
+                Cancelled
+              </span>
+            )}
+          </div>
         )}
-        {q.status === 'LOCKED' && (
-          <span className='shrink-0 rounded-full bg-hover px-2.5 py-1 text-xs font-semibold text-neutral-10'>
-            Waiting for result
-          </span>
-        )}
-        {q.status === 'VOID' && (
-          <span className='shrink-0 rounded-full bg-hover px-2.5 py-1 text-xs font-semibold text-neutral-10'>
-            Cancelled
-          </span>
-        )}
+        <h3 className='text-base font-bold leading-snug text-black'>{q.title}</h3>
       </div>
 
       <div className={`grid gap-2 ${q.outcomes.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
@@ -210,85 +214,91 @@ const QuestionCard = ({
         })}
       </div>
 
-      {picked && canPick && max < 1 && (
-        <p className='rounded-xl bg-hover p-3 text-xs text-neutral-10'>
-          You’re out of credits. A free top-up is on its way. See when at the top
-          of the page.
-        </p>
-      )}
+      <div className='flex flex-col gap-4'>
+        {picked && canPick && max < 1 && (
+          <p className='rounded-xl bg-hover p-3 text-xs text-neutral-10'>
+            You’re out of credits. A free top-up is on its way. See when at the top
+            of the page.
+          </p>
+        )}
 
-      {picked && canPick && max >= 1 && (
-        <div className='flex flex-col gap-2.5 rounded-xl bg-hover p-3'>
-          <div className='flex items-center gap-2'>
-            <input
-              inputMode='numeric'
-              aria-label='Stake in credits'
-              placeholder={`Stake 1–${max.toLocaleString('en-NG')}`}
-              value={stake}
-              onChange={(e) => {
-                setStake(e.target.value.replace(/\D/g, ''))
-                setError('')
-              }}
-              className='h-10 min-w-0 flex-1 rounded-lg border border-border bg-white px-3 text-sm font-semibold text-black outline-none focus:border-black'
-            />
-            <span className='shrink-0 text-xs font-semibold text-neutral-10'>credits</span>
-          </div>
-          <div className='flex flex-wrap gap-1.5'>
-            {[...QUICK.filter((n) => n < max), max].map((n, i) => (
-              <button
-                key={`${n}-${i}`}
-                type='button'
-                onClick={() => {
-                  setStake(String(n))
+        {picked && canPick && max >= 1 && (
+          <div className='flex flex-col gap-2.5 rounded-xl bg-hover p-3'>
+            <div className='flex items-center gap-2'>
+              <input
+                inputMode='numeric'
+                aria-label='Stake in credits'
+                placeholder={`Stake 1–${max.toLocaleString('en-NG')}`}
+                value={stake}
+                onChange={(e) => {
+                  setStake(e.target.value.replace(/\D/g, ''))
                   setError('')
                 }}
-                className='cursor-pointer rounded-full border border-border bg-white px-3 py-1 text-xs font-semibold text-black hover:border-black'
-              >
-                {n === max ? `Max ${n}` : n}
-              </button>
-            ))}
+                className='h-10 min-w-0 flex-1 rounded-lg border border-border bg-white px-3 text-sm font-semibold text-black outline-none focus:border-black'
+              />
+              <span className='shrink-0 text-xs font-semibold text-neutral-10'>credits</span>
+            </div>
+            <div className='flex flex-wrap gap-1.5'>
+              {[...QUICK.filter((n) => n < max), max].map((n, i) => (
+                <button
+                  key={`${n}-${i}`}
+                  type='button'
+                  onClick={() => {
+                    setStake(String(n))
+                    setError('')
+                  }}
+                  className='cursor-pointer rounded-full border border-border bg-white px-3 py-1 text-xs font-semibold text-black hover:border-black'
+                >
+                  {n === max ? `Max ${n}` : n}
+                </button>
+              ))}
+            </div>
+            <div className='flex items-center justify-between gap-3 text-sm'>
+              <span className='text-neutral-10'>
+                If <span className='font-semibold text-black'>{picked.label}</span> is right
+              </span>
+              <span className='font-bold text-success'>
+                Returns {formatCredits(returns)}
+              </span>
+            </div>
+            {error && <p className='text-xs font-medium text-error'>{error}</p>}
+            <Button
+              type='button'
+              variation='primary'
+              size='medium'
+              text='Confirm pick'
+              loading={isPending}
+              disabled={isPending || stakeNum < 1}
+              onClick={() => void confirm()}
+            />
+            <p className='text-center text-[11px] text-neutral-10'>
+              One pick per question. It can’t be changed.
+            </p>
           </div>
-          <div className='flex items-center justify-between gap-3 text-sm'>
-            <span className='text-neutral-10'>
-              If <span className='font-semibold text-black'>{picked.label}</span> is right
-            </span>
-            <span className='font-bold text-success'>
-              Returns {formatCredits(returns)}
-            </span>
-          </div>
-          {error && <p className='text-xs font-medium text-error'>{error}</p>}
-          <Button
-            type='button'
-            variation='primary'
-            size='medium'
-            text='Confirm pick'
-            loading={isPending}
-            disabled={isPending || stakeNum < 1}
-            onClick={() => void confirm()}
-          />
-          <p className='text-center text-[11px] text-neutral-10'>
-            One pick per question. It can’t be changed.
-          </p>
-        </div>
-      )}
-
-      {q.myPick && <MyPick q={q} />}
-
-      <div className='flex items-center justify-between gap-3 border-t border-border pt-3 text-xs'>
-        {settled && !q.myPick ? (
-          <span className='flex items-center gap-1 text-neutral-10'>
-            <HugeiconsIcon icon={Cancel01Icon} size={13} /> You didn’t pick
-          </span>
-        ) : (
-          <span />
         )}
-        <Link
-          to={`/markets/${q.marketId}`}
-          className='flex items-center gap-0.5 font-semibold text-black hover:underline'
-        >
-          Back this with real money
-          <HugeiconsIcon icon={ArrowRight01Icon} size={14} />
-        </Link>
+
+        {q.myPick && <MyPick q={q} />}
+
+        {/* mt-auto: cards in a row share the tallest one's height, so the footer
+            sits at the bottom of each and the row's footers line up. */}
+        <div className='mt-auto flex items-center justify-between gap-3 border-t border-border pt-3 text-xs'>
+          {settled && !q.myPick ? (
+            <span className='flex items-center gap-1 text-neutral-10'>
+              <HugeiconsIcon icon={Cancel01Icon} size={13} /> You didn’t pick
+            </span>
+          ) : canPick && !picked ? (
+            <span className='text-neutral-10'>No pick yet</span>
+          ) : (
+            <span />
+          )}
+          <Link
+            to={`/markets/${q.marketId}`}
+            className='flex items-center gap-0.5 font-semibold text-black hover:underline'
+          >
+            Back this with real money
+            <HugeiconsIcon icon={ArrowRight01Icon} size={14} />
+          </Link>
+        </div>
       </div>
     </article>
   )
