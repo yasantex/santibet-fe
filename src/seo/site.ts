@@ -91,6 +91,24 @@ export const STATIC_ROUTES: RouteSeo[] = [
     priority: 0.9,
   },
   {
+    path: '/tournaments',
+    title: 'Prediction Tournaments',
+    description:
+      'Free-to-play SantiBet tournaments: call real markets with free credits, ' +
+      'climb the leaderboard and win prizes. No deposit needed.',
+    changefreq: 'daily',
+    priority: 0.6,
+  },
+  {
+    path: '/promos',
+    title: 'Promotions & Bonuses',
+    description:
+      'SantiBet promotions: the welcome bonus, first deposit bonus and ' +
+      'refer-a-friend rewards, with their terms.',
+    changefreq: 'weekly',
+    priority: 0.6,
+  },
+  {
     path: '/leaderboard',
     title: 'Leaderboard: Top Predictors',
     description:
@@ -196,6 +214,18 @@ export const STATIC_ROUTES: RouteSeo[] = [
     noindex: true,
   })),
 ]
+
+/**
+ * Tab titles for the header's /browse links (Trending, Breaking, Upcoming…),
+ * by `?sort=`. Plain /browse (Events) keeps its route title, and every sort
+ * keeps /browse as its canonical URL.
+ */
+export const BROWSE_SORT_TITLES: Record<string, string> = {
+  most_bets: 'Trending Prediction Markets',
+  trending: 'Breaking Prediction Markets',
+  closing_soon: 'Upcoming Prediction Markets',
+  newest: 'Newest Prediction Markets',
+}
 
 /** Path prefixes that are never indexed, whatever follows them. */
 export const NOINDEX_PREFIXES = ['/recover-password/', '/r/', '/kyc']

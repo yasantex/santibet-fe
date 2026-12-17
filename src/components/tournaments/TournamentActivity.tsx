@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Tabs } from '../globals/Tabs'
+import { Button } from '../globals/Button'
 import QuestionCard from './QuestionCard'
+import TournamentLeaderboard from './TournamentLeaderboard'
+import { PrizesCard, RulesCard } from './TournamentInfo'
 import {
   CREDIT_REASON_LABELS,
   formatCredits,
@@ -16,7 +19,7 @@ import type {
 } from '../../types/tournament.types'
 import { formatDate } from '../../utils/functions'
 
-type Section = 'questions' | 'picks' | 'credits'
+type Section = 'questions' | 'leaderboard' | 'prizes' | 'picks' | 'credits'
 
 const QUESTION_TABS: { id: QuestionTab; label: string; empty: string }[] = [
   { id: 'open', label: 'Open', empty: 'No questions right now, check back soon.' },
@@ -52,6 +55,7 @@ const Questions = ({
   const filter = tab === 'open' && !ended ? categoryId : null
   const {
     questions,
+    total,
     categories,
     isLoading,
     isError,
@@ -63,21 +67,6 @@ const Questions = ({
   const current = QUESTION_TABS.find((x) => x.id === tab)!
   // "Other" (id null) can't be filtered, so it isn't a chip.
   const chips = tab === 'open' && !ended ? categories.filter((c) => c.id != null) : []
-
-  // Load more as the player scrolls to the end of the list.
-  const sentinelRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const sentinel = sentinelRef.current
-    if (!sentinel || !hasNextPage) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && !isFetchingNextPage) void fetchNextPage()
-      },
-      { rootMargin: '400px 0px' },
-    )
-    observer.observe(sentinel)
-    return () => observer.disconnect()
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage])
 
   const emptyText =
     tab === 'open' && ended
@@ -130,7 +119,7 @@ const Questions = ({
       ) : !questions.length ? (
         <Empty text={emptyText} />
       ) : (
-        <div className='grid grid-cols-1 gap-3 xl:grid-cols-2'>
+        <div className='grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3'>
           {questions.map((q) => (
             <QuestionCard
               // A question's id changes after the first pick on its market; marketId doesn't.
@@ -146,8 +135,26 @@ const Questions = ({
           ))}
         </div>
       )}
-      {hasNextPage && <div ref={sentinelRef} aria-hidden className='h-px' />}
-      {isFetchingNextPage && <Skeleton rows={1} />}
+      {/* More on a tap, not on scroll: a long tournament would otherwise be
+          an endless list, with the footer always out of reach. */}
+      {hasNextPage && !isLoading && !isError && (
+        <div className='flex flex-col items-center gap-2'>
+          <span className='text-xs text-neutral-10 tabular-nums'>
+            Showing {questions.length.toLocaleString('en-NG')} of{' '}
+            {Math.max(total, questions.length).toLocaleString('en-NG')}
+          </span>
+          <Button
+            type='button'
+            variation='plain'
+            size='medium'
+            className='w-fit!'
+            text={isFetchingNextPage ? 'Loading…' : 'Show more questions'}
+            loading={isFetchingNextPage}
+            disabled={isFetchingNextPage}
+            onClick={() => void fetchNextPage()}
+          />
+        </div>
+      )}
     </div>
   )
 }
@@ -230,7 +237,8 @@ const Credits = ({ slug }: { slug: string }) => {
   )
 }
 
-/** Questions · My picks · Credits. Picks and credits need a joined player. */
+/** Questions · Leaderboard · Prizes & rules · My picks · Credits. Picks and
+ *  credits need a joined player. */
 const TournamentActivity = ({
   t,
   onJoinNeeded,
@@ -241,6 +249,8 @@ const TournamentActivity = ({
   const [section, setSection] = useState<Section>('questions')
   const sections = [
     { id: 'questions', label: 'Questions' },
+    { id: 'leaderboard', label: 'Leaderboard' },
+    { id: 'prizes', label: t.prizes.length ? 'Prizes & rules' : 'How it works' },
     ...(t.me.joined
       ? [
           { id: 'picks', label: 'My picks' },
@@ -248,16 +258,17 @@ const TournamentActivity = ({
         ]
       : []),
   ]
-  const active = t.me.joined ? section : 'questions'
+  // My picks and Credits need a joined player; the other tabs don't.
+  const active = t.me.joined || !['picks', 'credits'].includes(section) ? section : 'questions'
   return (
     <section className='flex min-w-0 flex-col gap-4'>
-      <div className='flex gap-5 border-b border-border'>
+      <div className='hide-scroll-bar flex gap-5 overflow-x-auto border-b border-border'>
         {sections.map((s) => (
           <button
             key={s.id}
             type='button'
             onClick={() => setSection(s.id as Section)}
-            className={`-mb-px cursor-pointer border-b-2 pb-2.5 text-sm font-bold transition-colors ${
+            className={`-mb-px shrink-0 cursor-pointer border-b-2 pb-2.5 text-sm font-bold whitespace-nowrap transition-colors focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 ${
               active === s.id
                 ? 'border-black text-black'
                 : 'border-transparent text-neutral-10 hover:text-black'
@@ -268,6 +279,15 @@ const TournamentActivity = ({
         ))}
       </div>
       {active === 'questions' && <Questions t={t} onJoinNeeded={onJoinNeeded} />}
+      {active === 'leaderboard' && <TournamentLeaderboard slug={t.slug} />}
+      {active === 'prizes' && (
+        // Side by side, sharing the full width; with no prizes (PrizesCard
+        // renders nothing) the rules take the whole row.
+        <div className='flex flex-col gap-6 md:flex-row md:items-start *:min-w-0 *:flex-1'>
+          <PrizesCard t={t} />
+          <RulesCard t={t} />
+        </div>
+      )}
       {active === 'picks' && <MyPicks slug={t.slug} />}
       {active === 'credits' && <Credits slug={t.slug} />}
     </section>

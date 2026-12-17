@@ -71,8 +71,9 @@ export const useTournament = (slug?: string) => {
   })
 }
 
-/** Questions per page (the backend allows up to 100). */
-const QUESTIONS_PAGE = 50
+/** Questions per page (the backend allows up to 100). Kept small so the list
+ *  stays short; more load on "Show more questions". */
+const QUESTIONS_PAGE = 20
 
 /** The key every questions list sits under, to refresh them all at once. */
 export const questionsKey = (slug?: string) => [...TOURNAMENTS_KEY, slug, 'questions']
