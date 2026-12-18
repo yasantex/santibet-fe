@@ -17,6 +17,10 @@ interface ChatState {
   conversationId: string | null | undefined
   /** Who opened it: a chat opened by one account never shows for the next. */
   ownerId: string | null
+  /** Opened on the support home (FAQs) rather than straight on the thread. */
+  home: boolean
+  /** Bumped on every open from outside, so the panel starts on its first view. */
+  seq: number
 }
 
 /**
@@ -36,6 +40,8 @@ const SupportProvider = ({ children }: { children: ReactNode }) => {
     open: false,
     conversationId: null,
     ownerId: null,
+    home: false,
+    seq: 0,
   })
   const [report, setReport] = useState<{ open: boolean; prefill?: ReportPrefill }>({
     open: false,
@@ -62,15 +68,31 @@ const SupportProvider = ({ children }: { children: ReactNode }) => {
       : deepLink
     : chat.conversationId
 
-  const show = useCallback(
-    (id: string | null | undefined) => {
+  /** From outside the panel: starts it afresh on the home or the thread. */
+  const launch = useCallback(
+    (id: string | null | undefined, home: boolean) => {
       if (deepLink) clearDeepLink()
-      setChat({ open: true, conversationId: id, ownerId: userId })
+      setChat((c) => ({
+        open: true,
+        conversationId: id,
+        ownerId: userId,
+        home,
+        seq: c.seq + 1,
+      }))
     },
     [deepLink, clearDeepLink, userId],
   )
-  const openChat = useCallback(() => show(null), [show])
-  const openConversation = useCallback((id: string) => show(id), [show])
+  /** From inside the panel: switches conversation, keeping where it began. */
+  const show = useCallback(
+    (id: string | null | undefined) => {
+      if (deepLink) clearDeepLink()
+      setChat((c) => ({ ...c, open: true, conversationId: id, ownerId: userId }))
+    },
+    [deepLink, clearDeepLink, userId],
+  )
+  const openHelp = useCallback(() => launch(null, true), [launch])
+  const openChat = useCallback(() => launch(null, false), [launch])
+  const openConversation = useCallback((id: string) => launch(id, false), [launch])
   const closeChat = useCallback(() => {
     if (deepLink) clearDeepLink()
     setChat((c) => ({ ...c, open: false }))
@@ -89,12 +111,13 @@ const SupportProvider = ({ children }: { children: ReactNode }) => {
       chatAvailable: true,
       chatOpen: open,
       unreadCount,
+      openHelp,
       openChat,
       openConversation,
       closeChat,
       openReport,
     }),
-    [open, unreadCount, openChat, openConversation, closeChat, openReport],
+    [open, unreadCount, openHelp, openChat, openConversation, closeChat, openReport],
   )
 
   return (
@@ -102,6 +125,8 @@ const SupportProvider = ({ children }: { children: ReactNode }) => {
       {children}
       {open && summaryReady && (
         <ChatPanel
+          key={chat.seq}
+          startOnHome={chat.home && !deepLink}
           conversationId={resolvedConversationId}
           onConversationChange={show}
           onClose={closeChat}

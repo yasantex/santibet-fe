@@ -260,6 +260,15 @@ export interface ExchangeOrderQuotePayload {
   userBonusId?: string
 }
 
+/** The bonus a quote would pay with, and whether it can. */
+export interface ExchangeQuoteBonus {
+  userBonusId: string
+  title: string
+  eligible: boolean
+  code: string | null
+  reason: string | null
+}
+
 export interface ExchangeOrderQuote {
   marketId: string
   outcomeId: string
@@ -268,13 +277,7 @@ export interface ExchangeOrderQuote {
   funding: ExchangeFunding
   /** Null when cash would pay. If `eligible` is false, show `reason`: the
    *  order would be refused with `code`. */
-  bonus: {
-    userBonusId: string
-    title: string
-    eligible: boolean
-    code: string | null
-    reason: string | null
-  } | null
+  bonus: ExchangeQuoteBonus | null
   stakeMinor: string
   feeMinor: string
   /** Stake plus purchase fee: what a bonus has to cover. */

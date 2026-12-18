@@ -17,7 +17,7 @@ const expiryText = (bonus: CurrentBonus) => {
 /** One bonus: name, status, available credit, credit in open bets, expiry, terms. */
 const BonusRow = ({ bonus }: { bonus: CurrentBonus }) => {
   const status = bonusStatusMeta[bonus.status]
-  const reserved = koboToNumber(bonus.openBets?.stakeKobo)
+  const reserved = koboToNumber(bonus.amounts?.reservedKobo ?? bonus.openBets?.stakeKobo)
   const expiry = expiryText(bonus)
   const termsUrl = bonus.display?.termsUrl
   return (

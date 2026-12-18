@@ -87,10 +87,11 @@ export const useBonusOffer = (enabled = true) =>
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
- * Which outcomes of a share market a bonus bet could go on, for one bonus
- * (`userBonusId`) or the default one. Not used yet: the backend wrongly
- * refuses every market until a follow-up fix; after it, a market that can't
- * take bonus answers `BONUS_MARKET_NOT_ELIGIBLE` for every outcome.
+ * Which outcomes of a market a bonus could back, for one bonus
+ * (`userBonusId`) or the one that would pay. Without a stake, balance and
+ * stake limits aren't checked. `bonus` null: no live bonus (every outcome
+ * comes back ineligible), so hide the bonus option. Backing only, at the
+ * market's current price: the quote can still refuse.
  */
 export const useBonusEligibility = (
   marketId?: string,

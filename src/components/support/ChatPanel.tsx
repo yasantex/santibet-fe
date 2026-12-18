@@ -25,6 +25,8 @@ import type {
   ChatConversation,
   DisplayMessage,
 } from '../../types/supportChat.types'
+import { useSupport } from '../../support/supportContext'
+import SupportHome from './SupportHome'
 
 const MAX_CHARS = 4000
 
@@ -74,22 +76,29 @@ interface Props {
   onClose: () => void
   /** Whether new chats are answered by the AI assistant first, and its name. */
   assistant?: { enabled: boolean; name: string }
+  /** Begin on the support home (FAQs, "Send us a message"); Back returns to it. */
+  startOnHome?: boolean
 }
 
 /**
- * The player's live chat with support. Full screen on phones, a floating
- * panel bottom-right on larger screens. Two views: the thread, and the list of
- * past conversations.
+ * The player's support panel. Full screen on phones, a floating panel
+ * bottom-right on larger screens. Views: the support home (FAQs first, when
+ * opened from the Support button), the thread, and past conversations.
  */
 const ChatPanel = ({
   conversationId,
   onConversationChange,
   onClose,
   assistant,
+  startOnHome = false,
 }: Props) => {
   const { user } = useAppSelector((state) => state.user)
   const authNavigate = useAuthNavigate()
-  const [view, setView] = useState<'thread' | 'history'>('thread')
+  const [view, setView] = useState<'home' | 'thread' | 'history'>(
+    startOnHome ? 'home' : 'thread',
+  )
+  const backToHome = startOnHome ? () => setView('home') : undefined
+  const { unreadCount } = useSupport()
 
   // Escape closes, as a dialog should.
   useEffect(() => {
@@ -106,9 +115,23 @@ const ChatPanel = ({
       aria-label='Live chat with SantiBet support'
       className='fixed inset-0 z-50 flex flex-col overflow-hidden bg-white md:inset-auto md:right-4 md:bottom-6 md:h-[min(640px,calc(100vh-48px))] md:w-[380px] md:rounded-2xl md:border md:border-border md:shadow-2xl'
     >
-      {!user ? (
+      {view === 'home' ? (
+        <SupportHome
+          firstName={user?.firstName}
+          signedIn={!!user}
+          unreadCount={unreadCount}
+          hasConversation={!!conversationId}
+          onMessages={() => setView('history')}
+          onSend={() => setView('thread')}
+          onClose={onClose}
+        />
+      ) : !user ? (
         <>
-          <PanelHeader title='Chat with support' onClose={onClose} />
+          <PanelHeader
+            title='Chat with support'
+            onBack={backToHome}
+            onClose={onClose}
+          />
           <div className='flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center'>
             <span className='flex h-14 w-14 items-center justify-center rounded-full bg-card'>
               <HugeiconsIcon icon={CustomerSupportIcon} size={26} />
@@ -138,7 +161,7 @@ const ChatPanel = ({
         </>
       ) : view === 'history' ? (
         <HistoryView
-          onBack={() => setView('thread')}
+          onBack={() => setView(startOnHome ? 'home' : 'thread')}
           onClose={onClose}
           onOpen={(id) => {
             onConversationChange(id)
@@ -154,6 +177,7 @@ const ChatPanel = ({
           conversationId={conversationId}
           onConversationChange={onConversationChange}
           onHistory={() => setView('history')}
+          onBack={backToHome}
           onClose={onClose}
           assistant={assistant}
         />
@@ -220,12 +244,15 @@ const ThreadView = ({
   conversationId,
   onConversationChange,
   onHistory,
+  onBack,
   onClose,
   assistant,
 }: {
   conversationId: string | undefined
   onConversationChange: (id: string | undefined) => void
   onHistory: () => void
+  /** Back to the support home, when the panel began there. */
+  onBack?: () => void
   onClose: () => void
   assistant?: { enabled: boolean; name: string }
 }) => {
@@ -296,6 +323,7 @@ const ThreadView = ({
       <PanelHeader
         title={conversation?.subject || 'SantiBet Support'}
         subtitle={subtitle}
+        onBack={onBack}
         onClose={onClose}
         actions={
           <IconButton label='Your conversations' onClick={onHistory}>

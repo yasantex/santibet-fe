@@ -55,12 +55,14 @@ import {
 } from '../../utils/functions'
 import type { Bet, BetPosition } from '../../types/bet.types'
 import type { WalletBalance } from '../../types/wallet.types'
+import InfoTip from '../../components/globals/InfoTip'
+import { TERM_TIPS } from '../../utils/glossary'
 
 type PortfolioTab = 'POSITIONS' | 'OPEN' | 'HISTORY'
-const TABS: { key: PortfolioTab; label: string; param: string }[] = [
-  { key: 'POSITIONS', label: 'Open', param: 'open' },
-  { key: 'OPEN', label: 'Pending Orders', param: 'pending' },
-  { key: 'HISTORY', label: 'Settled', param: 'settled' },
+const TABS: { key: PortfolioTab; label: string; param: string; tip: string }[] = [
+  { key: 'POSITIONS', label: 'Open', param: 'open', tip: TERM_TIPS.openBets },
+  { key: 'OPEN', label: 'Pending Orders', param: 'pending', tip: TERM_TIPS.pendingOrders },
+  { key: 'HISTORY', label: 'Settled', param: 'settled', tip: TERM_TIPS.settledBets },
 ]
 
 // A combos-only page can repeat page one's bets, so each id counts once.
@@ -331,13 +333,14 @@ const AccountPortfolio = () => {
               key={tab.key}
               type='button'
               onClick={() => setActiveTab(tab.key)}
-              className={`h-full shrink-0 rounded-md px-3 text-sm font-semibold whitespace-nowrap transition-colors sm:px-4 ${
+              className={`flex h-full shrink-0 items-center gap-1.5 rounded-md px-3 text-sm font-semibold whitespace-nowrap transition-colors sm:px-4 ${
                 activeTab === tab.key
                   ? 'bg-hover text-black'
                   : 'text-neutral-10 hover:text-black'
               }`}
             >
               {tab.label}
+              <InfoTip text={tab.tip} label={`What ${tab.label} means`} />
             </button>
           ))}
         </div>
@@ -379,7 +382,7 @@ const AccountPortfolio = () => {
 
       {exchangeFailed && !isError && (
         <p className='rounded-lg bg-warning/10 px-3 py-2 text-sm text-black'>
-          We couldn’t load your Exchange bets right now, so they may be missing
+          We couldn’t load your Peer bets right now, so they may be missing
           here.
         </p>
       )}

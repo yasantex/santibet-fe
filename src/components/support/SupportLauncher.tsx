@@ -3,24 +3,25 @@ import { CustomerSupportIcon } from '@hugeicons/core-free-icons'
 import { useSupport } from '../../support/supportContext'
 
 /**
- * Floating live-chat launcher. Owns the bottom-right corner above the mobile
+ * Floating support launcher: opens the support home (FAQs, then "Send us a
+ * message"). Owns the bottom-right corner above the mobile
  * bottom nav; the bet-slip FAB and back-to-top button stack above it (see
  * `FAB_STACK_CLASS`). Hidden while the chat panel is open.
  */
 const SupportLauncher = () => {
-  const { chatAvailable, chatOpen, unreadCount, openChat } = useSupport()
+  const { chatAvailable, chatOpen, unreadCount, openHelp } = useSupport()
   if (!chatAvailable || chatOpen) return null
 
   return (
     <button
       type='button'
-      onClick={openChat}
+      onClick={openHelp}
       aria-label={
         unreadCount > 0
-          ? `Open live chat, ${unreadCount} unread message${unreadCount > 1 ? 's' : ''}`
-          : 'Open live chat'
+          ? `Open support, ${unreadCount} unread message${unreadCount > 1 ? 's' : ''}`
+          : 'Open support'
       }
-      title='Chat with support'
+      title='Help and support'
       className='fixed right-4 bottom-20 z-40 flex h-12 w-12 cursor-pointer items-center justify-center rounded-full bg-black text-white shadow-xl transition-transform hover:scale-[1.05] md:bottom-6'
     >
       <HugeiconsIcon icon={CustomerSupportIcon} size={22} />

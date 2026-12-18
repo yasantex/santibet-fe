@@ -1,5 +1,5 @@
-import { HugeiconsIcon } from '@hugeicons/react'
-import { InformationCircleIcon } from '@hugeicons/core-free-icons'
+import InfoTip from '../globals/InfoTip'
+import { TERM_TIPS } from '../../utils/glossary'
 import TeamLogo from '../markets/TeamLogo'
 import { LiveBadge } from '../markets/LiveBits'
 import { useOddsFormat } from '../../hooks/useOddsFormat'
@@ -32,12 +32,7 @@ const HouseOutcomesCard = ({
       <div className='flex items-center justify-between gap-2'>
         <div className='flex items-center gap-2'>
           <h2 className='text-base font-bold text-black'>{title}</h2>
-          <span
-            title='Bet directly with SantiBet at these odds. Your payout is fixed when the bet is accepted.'
-            className='text-neutral-10'
-          >
-            <HugeiconsIcon icon={InformationCircleIcon} size={16} />
-          </span>
+          <InfoTip text={TERM_TIPS.houseTable} label='What these odds are' size={16} />
         </div>
         <span className='flex items-center gap-2'>
           {book.isLive && <LiveBadge />}

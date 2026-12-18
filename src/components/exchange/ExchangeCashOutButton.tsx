@@ -178,7 +178,7 @@ const ExchangeCashOutButton = ({
               />
               {Number(quote.exchangeCommissionMinor ?? 0) > 0 && (
                 <Row
-                  label='Exchange commission'
+                  label='Peer commission'
                   value={`− ${formatMinor(quote.exchangeCommissionMinor)}`}
                 />
               )}

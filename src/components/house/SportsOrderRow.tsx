@@ -85,6 +85,11 @@ const SportsOrderRow = ({
               {badge.label}
             </span>
             {showKind && <BetKindBadge kind='EXCHANGE' />}
+            {order.funding === 'BONUS' && (
+              <span className='rounded-full bg-success-bg px-2 py-0.5 text-xs font-medium text-success'>
+                Bonus
+              </span>
+            )}
           </div>
           {!compact && marketTitle && (
             <p className='mt-1 max-w-md truncate text-xs text-neutral-10'>{marketTitle}</p>
@@ -119,7 +124,8 @@ const SportsOrderRow = ({
         </span>
         {matched && (
           <span>
-            Pays{' '}
+            {/* A bonus bet pays the profit only: the bonus is used up. */}
+            {order.funding === 'BONUS' ? 'Profit' : 'Pays'}{' '}
             <span className='font-semibold text-black'>{formatMinor(order.netPayoutMinor)}</span>{' '}
             if it {back ? 'wins' : 'loses'}
           </span>

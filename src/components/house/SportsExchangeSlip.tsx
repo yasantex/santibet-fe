@@ -2,13 +2,25 @@ import { useRef, useState } from 'react'
 import { useDebounce } from 'use-debounce'
 import { useNavigate } from 'react-router'
 import { useCookies } from 'react-cookie'
+import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '../globals/Button'
 import ConfirmationModal from '../globals/ConfirmationModal'
 import SuspendedHint from '../globals/SuspendedHint'
 import TeamLogo from '../markets/TeamLogo'
+import ExchangeBonusPicker from '../bonus/ExchangeBonusPicker'
+import InfoTip from '../globals/InfoTip'
+import { TERM_TIPS } from '../../utils/glossary'
 import SportsOrderRow, { SportsFillSplit } from './SportsOrderRow'
 import { Line, Notice, SlipTabs, StakeField } from './SlipParts'
 import { useSantiBetQuery } from '../../data_layer/utils'
+import { useBonusAwards, useBonusEligibility } from '../../data_layer/bonuses'
+import { BONUS_KEY } from '../../data_layer/queryKeys'
+import {
+  BONUS_INSUFFICIENT_BALANCE_CODE,
+  BONUS_NOT_ACTIVE_CODE,
+  bonusReasonText,
+  isBonusErrorCode,
+} from '../../utils/bonus'
 import {
   BOOK_POLL_MS,
   useCancelSportsExchangeOrder,
@@ -19,7 +31,12 @@ import {
 import useAuthNavigate from '../../hooks/useAuthNavigate'
 import useAccountSuspended from '../../hooks/useAccountSuspended'
 import { useOddsFormat } from '../../hooks/useOddsFormat'
-import { formatCurrency, spendableBalance, toMinorUnits } from '../../utils/functions'
+import {
+  formatCurrency,
+  spendableBalance,
+  toMajorUnits,
+  toMinorUnits,
+} from '../../utils/functions'
 import { formatMinor } from '../../utils/exchange'
 import { betError, oddsSubLabel, snapOdds, stepOdds, suspensionText } from '../../utils/house'
 import { findTeam } from '../../utils/marketDisplay'
@@ -44,6 +61,21 @@ interface SportsExchangeSlipProps {
 
 /** Quote refusals worth showing under the stake (the slip checks the rest). */
 const QUOTE_CODES = new Set(['ODDS_INVALID', 'ODDS_OUT_OF_RANGE', 'STAKE_TOO_SMALL', 'STAKE_INVALID'])
+
+/** A bonus refusal in the player's words: the server's `reason` (it names
+ *  the rule), else ours. A lay pays its liability, not its stake. */
+const bonusText = (
+  code: string | null,
+  details: Record<string, unknown>,
+  message: string,
+  back: boolean,
+) => {
+  const reason = typeof details.reason === 'string' ? details.reason : null
+  if (!reason && code === BONUS_INSUFFICIENT_BALANCE_CODE) {
+    return `Not enough bonus credit for this ${back ? 'stake' : 'liability'}.`
+  }
+  return bonusReasonText(code, reason ?? message) ?? message
+}
 
 /** Odds to start from: the best on offer for that side, else the reference. */
 const startOdds = (book: MarketBookView, outcomeId: string | undefined, side: BackLay) => {
@@ -107,6 +139,45 @@ const SportsExchangeSlip = ({
     enabled: isSignedIn,
   })
   const cash = spendableBalance(wallet)
+
+  // Bonus credit: one bonus pays the stake on a back, or the liability on a
+  // lay (no mixing with cash or another bonus). The list is ACTIVE bonuses in
+  // the order bets use them, so the first is the backend's default.
+  const queryClient = useQueryClient()
+  const { active: activeBonuses } = useBonusAwards(isSignedIn)
+  const knownBonuses = activeBonuses.filter((b) => b.canBet && !b.kycRequired)
+  const [bonusChoice, setBonusChoice] = useState<boolean | null>(null)
+  const [pickedBonusId, setPickedBonusId] = useState<string | null>(null)
+  // Which outcomes the bonus can back here (for the picked bonus, else the one
+  // that would pay). No live bonus by the server's count: hide the option
+  // rather than grey every outcome.
+  const { data: eligibility } = useBonusEligibility(
+    market.id,
+    isSignedIn && knownBonuses.length > 0,
+    knownBonuses.some((b) => b.id === pickedBonusId) ? (pickedBonusId ?? undefined) : undefined,
+  )
+  const bettableBonuses = eligibility && eligibility.bonus == null ? [] : knownBonuses
+  const chosenBonus = bettableBonuses.find((b) => b.id === pickedBonusId) ?? null
+  const bonusOn =
+    bettableBonuses.length > 0 &&
+    (bonusChoice ?? bettableBonuses[0]?.rules.defaultUseBonus ?? false)
+  // Only the player's own pick is sent. Without one the server pays with the
+  // first bonus allowed on this market, which the quote names.
+  const bonusFields = bonusOn
+    ? { useBonus: true, ...(chosenBonus ? { userBonusId: chosenBonus.id } : {}) }
+    : { useBonus: false }
+
+  // While "Use bonus" is on: why the bonus can't back this outcome, if it
+  // can't. Eligibility covers backing only, at the current price, so the
+  // quote can still refuse (that shows too).
+  const bonusOutcomeReason = (outcomeId: string) => {
+    if (!bonusOn || side !== 'BACK' || !eligibility?.bonus) return null
+    const o = eligibility.outcomes.find((x) => x.outcomeId === outcomeId)
+    return o && !o.eligible
+      ? (bonusReasonText(o.code, o.reason) ?? 'This bonus can’t back this outcome.')
+      : null
+  }
+
   const { mutateAsync: place, isPending } = usePlaceSportsExchangeOrder()
   const { mutateAsync: cancel, isPending: cancelling } = useCancelSportsExchangeOrder()
   const { orders } = useSportsExchangeOrders({
@@ -121,7 +192,8 @@ const SportsExchangeSlip = ({
   const back = side === 'BACK'
   const liability = back ? stake : stake * (odds - 1)
   const winAmount = back ? stake * (odds - 1) : stake
-  const short = isSignedIn && wallet != null && liability > cash
+  // A bonus bet takes no cash, so it can't be short of cash.
+  const short = !bonusOn && isSignedIn && wallet != null && liability > cash
   const oddsValid = odds > 1 && odds <= 100
 
   // The server's price for what's on the slip: charges (an Exchange
@@ -135,6 +207,7 @@ const SportsExchangeSlip = ({
           side,
           odds: odds.toFixed(2),
           stake: String(toMinorUnits(stake)),
+          ...bonusFields,
         }
       : null
   const [debouncedBody] = useDebounce(quoteBody, 400)
@@ -159,13 +232,41 @@ const SportsExchangeSlip = ({
   const quoteRefusal = (() => {
     if (!current || !quoteError) return null
     const e = betError(quoteError, '')
+    if (isBonusErrorCode(e.code)) return bonusText(e.code, e.details, e.message, back)
     return e.code && QUOTE_CODES.has(e.code) ? e.message : null
   })()
   const quotedLiability = quote?.liabilityMinor != null ? Number(quote.liabilityMinor) : null
-  const quotedProfitMinor = quote
-    ? Number(quote.netPayoutMinor) -
-      (back ? Number(quote.stakeMinor) : (quotedLiability ?? toMinorUnits(liability)))
-    : null
+  // Cash only: with bonus, `netPayoutMinor` is already the profit.
+  const quotedProfitMinor =
+    quote && !bonusOn
+      ? Number(quote.netPayoutMinor) -
+        (back ? Number(quote.stakeMinor) : (quotedLiability ?? toMinorUnits(liability)))
+      : null
+
+  // The bonus that pays: the player's pick, else the one the quote named,
+  // else (before a quote) the first in the list.
+  const pickedBonus =
+    chosenBonus ??
+    bettableBonuses.find((b) => b.id === quote?.bonus?.userBonusId) ??
+    bettableBonuses[0] ??
+    null
+
+  // Why the picked bonus can't pay for this bet, if it can't. It pays the
+  // stake on a back and the liability on a lay; the server's quote says the
+  // rest (odds range, live markets, one side per market, stake limits).
+  const bonusNeedMinor = back
+    ? toMinorUnits(stake)
+    : (quotedLiability ?? toMinorUnits(liability))
+  const bonusBlocked = !bonusOn
+    ? null
+    : quote?.bonus && !quote.bonus.eligible
+      ? (bonusReasonText(quote.bonus.code, quote.bonus.reason) ??
+        'This bet can’t use bonus credit.')
+      : outcome && bonusOutcomeReason(outcome.outcomeId)
+        ? bonusOutcomeReason(outcome.outcomeId)
+        : stake > 0 && oddsValid && bonusNeedMinor > Number(pickedBonus?.balanceKobo ?? 0)
+        ? `Not enough bonus credit for this ${back ? 'stake' : 'liability'}. Bonus and cash can’t be mixed in one bet.`
+        : null
 
   const blocked = !open
     ? suspensionText(refusedReason !== undefined ? refusedReason : book.suspensionReason)
@@ -173,7 +274,9 @@ const SportsExchangeSlip = ({
       ? 'Enter odds above 1.00'
       : stake <= 0
         ? 'Enter a stake'
-        : null
+        : bonusBlocked
+          ? 'Can’t use bonus here'
+          : null
 
   const submit = async () => {
     if (!isSignedIn) return authNavigate('/signin')
@@ -190,6 +293,7 @@ const SportsExchangeSlip = ({
         stake: String(toMinorUnits(stake)),
         idempotencyKey: idemKey.current,
         timeInForce: tif,
+        ...bonusFields,
       })
       idemKey.current = null
       setLastOrder(order)
@@ -212,7 +316,15 @@ const SportsExchangeSlip = ({
         setRefused({ bookId: book.bookId, reason })
         return
       }
-      setError({ code: e.code, message: e.message })
+      if (e.code === BONUS_NOT_ACTIVE_CODE) {
+        // The picked bonus ended: reload the list and fall back to the default.
+        setPickedBonusId(null)
+        void queryClient.invalidateQueries({ queryKey: BONUS_KEY })
+      }
+      setError({
+        code: e.code,
+        message: isBonusErrorCode(e.code) ? bonusText(e.code, e.details, e.message, back) : e.message,
+      })
     }
   }
 
@@ -242,11 +354,11 @@ const SportsExchangeSlip = ({
         <div className='flex flex-col gap-2 rounded-2xl border border-border bg-card p-4'>
           {!isSignedIn ? (
             <p className='py-6 text-center text-sm text-neutral-10'>
-              Sign in to see your Exchange bets.
+              Sign in to see your Peer bets.
             </p>
           ) : mine.length === 0 ? (
             <p className='py-6 text-center text-sm text-neutral-10'>
-              No Exchange bets on this market yet.
+              No Peer bets on this market yet.
             </p>
           ) : (
             mine.map((o) => (
@@ -260,7 +372,7 @@ const SportsExchangeSlip = ({
           <div className='flex flex-col gap-2'>
             <div>
               <p className='text-sm font-bold text-black'>{market.title}</p>
-              <p className='text-xs text-neutral-10'>Exchange · matched with other customers</p>
+              <p className='text-xs text-neutral-10'>Peer · matched with other customers</p>
             </div>
             <div className='grid grid-cols-2 gap-1 rounded-lg bg-white p-1'>
               {(['BACK', 'LAY'] as const).map((s) => (
@@ -268,7 +380,7 @@ const SportsExchangeSlip = ({
                   key={s}
                   type='button'
                   onClick={() => outcome && onSelect(outcome.outcomeId, s)}
-                  className={`rounded-md py-1.5 text-xs font-bold transition-colors ${
+                  className={`flex items-center justify-center gap-1 rounded-md py-1.5 text-xs font-bold transition-colors ${
                     side === s
                       ? s === 'BACK'
                         ? 'bg-success text-white'
@@ -277,18 +389,25 @@ const SportsExchangeSlip = ({
                   }`}
                 >
                   {s === 'BACK' ? 'Back (it happens)' : 'Lay (it doesn’t)'}
+                  <InfoTip
+                    text={s === 'BACK' ? TERM_TIPS.back : TERM_TIPS.lay}
+                    label={s === 'BACK' ? 'What Back means' : 'What Lay means'}
+                    size={13}
+                  />
                 </button>
               ))}
             </div>
             <div className='flex flex-col gap-1 rounded-xl bg-white p-2'>
               {book.outcomes.map((o) => {
                 const active = o.outcomeId === outcome?.outcomeId
+                const noBonus = bonusOutcomeReason(o.outcomeId)
                 return (
                   <button
                     key={o.outcomeId}
                     type='button'
                     onClick={() => onSelect(o.outcomeId, side)}
-                    className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left text-sm font-semibold transition-colors ${
+                    title={noBonus ?? undefined}
+                    className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left text-sm font-semibold transition-colors ${noBonus ? 'opacity-50' : ''} ${
                       active
                         ? back
                           ? 'border-success bg-market-success text-success'
@@ -297,7 +416,14 @@ const SportsExchangeSlip = ({
                     }`}
                   >
                     <TeamLogo team={findTeam(market.teams, o.label)} size={20} />
-                    <span className='min-w-0 flex-1 truncate'>{o.label}</span>
+                    <span className='min-w-0 flex-1'>
+                      <span className='block truncate'>{o.label}</span>
+                      {noBonus && (
+                        <span className='block text-[11px] font-normal text-neutral-10'>
+                          {noBonus}
+                        </span>
+                      )}
+                    </span>
                   </button>
                 )
               })}
@@ -313,7 +439,7 @@ const SportsExchangeSlip = ({
           {/* Odds */}
           <div className='flex items-center justify-between gap-3'>
             <span className='text-sm font-medium text-black'>
-              Your odds
+              Your odds <InfoTip text={TERM_TIPS.yourOdds} label='What Your odds means' />
               <span className='block text-[11px] font-normal text-neutral-10'>
                 {bestHere?.odds
                   ? `Best now ${Number(bestHere.odds).toFixed(2)}`
@@ -356,31 +482,53 @@ const SportsExchangeSlip = ({
 
           <StakeField
             label={back ? 'Stake' : 'Backer’s stake'}
+            tip={back ? undefined : TERM_TIPS.backersStake}
             value={amount}
             onChange={(v) => {
               setError(null)
               setAmount(v)
             }}
-            available={isSignedIn ? cash : null}
+            available={
+              !isSignedIn ? null : bonusOn && pickedBonus ? toMajorUnits(pickedBonus.balanceKobo) : cash
+            }
             invalid={short}
           />
+
+          {isSignedIn && (
+            <ExchangeBonusPicker
+              bonuses={bettableBonuses}
+              on={bonusOn}
+              onToggle={(on) => {
+                setError(null)
+                setBonusChoice(on)
+              }}
+              pickedId={pickedBonus?.id ?? null}
+              onPick={(id) => {
+                setError(null)
+                setPickedBonusId(id)
+              }}
+              disabledReason={bonusBlocked}
+              payingTitle={chosenBonus ? null : quote?.bonus?.title}
+            />
+          )}
 
           <div className='grid grid-cols-2 gap-1 rounded-lg bg-white p-1'>
             {(
               [
-                ['GTC', 'Keep unmatched waiting'],
-                ['IOC', 'Cancel unmatched'],
+                ['GTC', 'Keep unmatched waiting', TERM_TIPS.keepWaiting],
+                ['IOC', 'Cancel unmatched', TERM_TIPS.cancelUnmatched],
               ] as const
-            ).map(([v, text]) => (
+            ).map(([v, text, tip]) => (
               <button
                 key={v}
                 type='button'
                 onClick={() => setTif(v)}
-                className={`rounded-md py-1.5 text-[11px] font-semibold transition-colors ${
+                className={`flex items-center justify-center gap-1 rounded-md py-1.5 text-[11px] font-semibold transition-colors ${
                   tif === v ? 'bg-hover text-black' : 'text-neutral-10 hover:text-black'
                 }`}
               >
                 {text}
+                <InfoTip text={tip} label={`What ${text} means`} size={12} />
               </button>
             ))}
           </div>
@@ -390,6 +538,7 @@ const SportsExchangeSlip = ({
             {!back && (
               <Line
                 label='Your liability'
+                tip={TERM_TIPS.liability}
                 value={
                   quotedLiability != null
                     ? formatMinor(quotedLiability)
@@ -407,6 +556,7 @@ const SportsExchangeSlip = ({
                   <Line
                     key={c.code}
                     label={c.label}
+                    tip={TERM_TIPS.commission}
                     value={`− ${formatMinor(c.amountMinor)}`}
                     hint={`${c.rateBps / 100}% of profit`}
                   />
@@ -420,38 +570,67 @@ const SportsExchangeSlip = ({
               />
             )}
             <div className='mt-1 flex flex-col gap-1 border-t border-border/60 pt-2'>
-              <Line
-                label='Potential payout'
-                value={
-                  quote
-                    ? formatMinor(quote.netPayoutMinor)
-                    : stake > 0 && oddsValid
-                      ? formatCurrency(liability + winAmount)
-                      : '-'
-                }
-                hint={
-                  quote
-                    ? `If it ${back ? 'happens' : 'doesn’t happen'}, after charges · net odds ${Number(quote.netOdds).toFixed(2)}`
-                    : `If it ${back ? 'happens' : 'doesn’t happen'}, before charges.`
-                }
-                big
-              />
-              <Line
-                label='Potential profit'
-                value={
-                  quotedProfitMinor != null
-                    ? formatMinor(quotedProfitMinor)
-                    : stake > 0 && oddsValid
-                      ? formatCurrency(winAmount)
-                      : '-'
-                }
-                tone='text-success'
-                big
-              />
+              {bonusOn && pickedBonus ? (
+                // A bonus win pays the profit only, as withdrawable cash; the
+                // bonus stake (or liability) is used up either way. The figure
+                // comes from the server only: never worked out here.
+                <>
+                  <Line
+                    label='Paid with'
+                    value={
+                      (!chosenBonus && quote?.bonus?.title) ||
+                      pickedBonus.display?.title ||
+                      pickedBonus.title
+                    }
+                  />
+                  <Line
+                    label={`Withdrawable profit if it ${back ? 'happens' : 'doesn’t happen'}`}
+                    value={quote ? formatMinor(quote.netPayoutMinor) : '-'}
+                    hint={
+                      quote
+                        ? 'After charges. Paid as cash you can withdraw.'
+                        : 'Shown here once your bet is priced.'
+                    }
+                    tone='text-success'
+                    big
+                  />
+                </>
+              ) : (
+                <>
+                  <Line
+                    label='Potential payout'
+                    value={
+                      quote
+                        ? formatMinor(quote.netPayoutMinor)
+                        : stake > 0 && oddsValid
+                          ? formatCurrency(liability + winAmount)
+                          : '-'
+                    }
+                    hint={
+                      quote
+                        ? `If it ${back ? 'happens' : 'doesn’t happen'}, after charges · net odds ${Number(quote.netOdds).toFixed(2)}`
+                        : `If it ${back ? 'happens' : 'doesn’t happen'}, before charges.`
+                    }
+                    big
+                  />
+                  <Line
+                    label='Potential profit'
+                    value={
+                      quotedProfitMinor != null
+                        ? formatMinor(quotedProfitMinor)
+                        : stake > 0 && oddsValid
+                          ? formatCurrency(winAmount)
+                          : '-'
+                    }
+                    tone='text-success'
+                    big
+                  />
+                </>
+              )}
             </div>
           </div>
 
-          {short && <Notice>Not enough funds for this {back ? 'stake' : 'liability'}.</Notice>}
+          {short &&<Notice>Not enough funds for this {back ? 'stake' : 'liability'}.</Notice>}
           {quoteRefusal && !error && <Notice tone='error'>{quoteRefusal}</Notice>}
           {error && (
             <Notice tone='error'>
@@ -476,7 +655,7 @@ const SportsExchangeSlip = ({
                 : short
                   ? 'Add funds'
                   : (blocked ??
-                    `Place Bet (${back ? 'Back' : 'Lay'} ${outcome?.label ?? ''})`)
+                    `Place Bet${bonusOn ? ' with bonus' : ''} (${back ? 'Back' : 'Lay'} ${outcome?.label ?? ''})`)
             }
             variation='primary'
             size='large'
@@ -491,11 +670,18 @@ const SportsExchangeSlip = ({
             <div className='flex flex-col gap-2 rounded-lg bg-white p-3'>
               <span className='text-xs font-semibold text-black'>Your last bet</span>
               <SportsFillSplit order={lastOrder} />
-              {lastOrder.fills.flatMap((f) => f.charges).length > 0 && (
+              {lastOrder.funding === 'BONUS' ? (
                 <span className='text-xs text-neutral-10'>
-                  Pays {formatMinor(lastOrder.netPayoutMinor)} after charges if it{' '}
-                  {lastOrder.side === 'BACK' ? 'wins' : 'loses'}.
+                  Paid with bonus · profit {formatMinor(lastOrder.netPayoutMinor)} if it{' '}
+                  {lastOrder.side === 'BACK' ? 'wins' : 'loses'}. Bonus bets can’t be cashed out.
                 </span>
+              ) : (
+                lastOrder.fills.flatMap((f) => f.charges).length > 0 && (
+                  <span className='text-xs text-neutral-10'>
+                    Pays {formatMinor(lastOrder.netPayoutMinor)} after charges if it{' '}
+                    {lastOrder.side === 'BACK' ? 'wins' : 'loses'}.
+                  </span>
+                )
               )}
             </div>
           )}

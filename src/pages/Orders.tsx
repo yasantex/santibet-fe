@@ -53,6 +53,7 @@ import type { Bet } from '../types/bet.types'
 import type { ComboStatus, ComboTicket } from '../types/combo.types'
 import { formatOdds, oddsFromPrice, priceAndOdds } from '../utils/odds'
 import BetKindBadge from '../components/bets/BetKindBadge'
+import InfoTip from '../components/globals/InfoTip'
 import {
   BET_KIND_TABS,
   betKindOf,
@@ -578,13 +579,14 @@ const Orders = () => {
             role='tab'
             aria-selected={tab === t.value}
             onClick={() => setTab(t.value)}
-            className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold whitespace-nowrap transition-colors sm:px-4 ${
+            className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold whitespace-nowrap transition-colors sm:px-4 ${
               tab === t.value
                 ? 'bg-white text-black shadow-sm'
                 : 'text-neutral-10 hover:text-black'
             }`}
           >
             {t.label}
+            {t.tip && <InfoTip text={t.tip} label={`What ${t.label} means`} />}
           </button>
         ))}
       </div>
@@ -595,7 +597,7 @@ const Orders = () => {
         <>
           {exchangeFailed && (
             <p className='rounded-lg bg-warning/10 px-3 py-2 text-sm text-black'>
-              We couldn’t load your Exchange bets right now, so they may be
+              We couldn’t load your Peer bets right now, so they may be
               missing here.
             </p>
           )}

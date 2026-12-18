@@ -1,6 +1,8 @@
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { BetKind } from '../../types/bet.types'
-import { BET_KIND_LABEL } from '../../utils/betKind'
+import { BET_KIND_HINT, BET_KIND_LABEL } from '../../utils/betKind'
+import { TERM_TIPS } from '../../utils/glossary'
+import InfoTip from '../globals/InfoTip'
 import {
   ArrowDataTransferHorizontalIcon,
   CheckmarkCircle02Icon,
@@ -14,29 +16,42 @@ export type BookMode = 'house' | 'prediction' | 'exchange'
 
 const BOOK_MODES: Record<
   BookMode,
-  { title: string; subtitle: string; icon: typeof Target02Icon }
+  { title: string; subtitle: string; tip: string; icon: typeof Target02Icon }
 > = {
   house: {
     title: 'Against the House',
     subtitle: 'Bet directly with SantiBet • Instant bet',
+    tip: TERM_TIPS.house,
     icon: Home01Icon,
   },
   prediction: {
     title: 'Prediction',
     subtitle: 'Bet on the result • Instant',
+    tip: TERM_TIPS.prediction,
     icon: Target02Icon,
   },
   exchange: {
-    title: 'Exchange',
+    title: 'Peer',
     subtitle: 'Bet with other customers • Better prices',
+    tip: TERM_TIPS.peer,
     icon: ArrowDataTransferHorizontalIcon,
   },
 }
 
 /** The Prediction card named for what it really is, when the market says. */
-const PREDICTION_AS: Partial<Record<BetKind, { title: string; subtitle: string }>> = {
-  POOL: { title: BET_KIND_LABEL.POOL, subtitle: 'Share of the pool • Odds change until close' },
-  FIXED_ODDS: { title: BET_KIND_LABEL.FIXED_ODDS, subtitle: 'Payout set when you bet • Instant' },
+const PREDICTION_AS: Partial<
+  Record<BetKind, { title: string; subtitle: string; tip: string }>
+> = {
+  POOL: {
+    title: BET_KIND_LABEL.POOL,
+    subtitle: 'Share of the pool • Odds change until close',
+    tip: BET_KIND_HINT.POOL,
+  },
+  FIXED_ODDS: {
+    title: BET_KIND_LABEL.FIXED_ODDS,
+    subtitle: 'Payout set when you bet • Instant',
+    tip: BET_KIND_HINT.FIXED_ODDS,
+  },
 }
 
 /**
@@ -77,7 +92,10 @@ const BookModeCards = ({
           >
             <HugeiconsIcon icon={m.icon} size={26} className='hidden shrink-0 sm:block' />
             <span className='min-w-0 flex-1'>
-              <span className='block text-base font-bold md:text-lg'>{m.title}</span>
+              <span className='flex items-center gap-1.5 text-base font-bold md:text-lg'>
+                {m.title}
+                <InfoTip text={m.tip} label={`What ${m.title} means`} size={15} />
+              </span>
               <span
                 className={`block text-xs ${
                   active ? 'text-black/70 dark:text-text-black/70!' : 'text-neutral-10'

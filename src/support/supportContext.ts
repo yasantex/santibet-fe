@@ -8,6 +8,11 @@ export interface SupportContextValue {
   chatOpen: boolean
   /** Unread agent replies across all conversations. */
   unreadCount: number
+  /**
+   * Opens support on its home: FAQs first, with "Send us a message" for when
+   * they don't answer it. What the floating Support button does.
+   */
+  openHelp: () => void
   /** Opens live chat on the player's open conversation (or a new one). */
   openChat: () => void
   /** Opens live chat on a specific conversation, e.g. a report's. */
@@ -21,6 +26,7 @@ export const SupportContext = createContext<SupportContextValue>({
   chatAvailable: false,
   chatOpen: false,
   unreadCount: 0,
+  openHelp: () => {},
   openChat: () => {},
   openConversation: () => {},
   closeChat: () => {},
