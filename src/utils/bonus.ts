@@ -1,5 +1,6 @@
 import type {
   BonusEventType,
+  BonusMarketKind,
   BonusStatus,
   CurrentBonus,
 } from '../types/bonus.types'
@@ -110,20 +111,21 @@ export const PROFIT_BONUS_WINNINGS_COPY =
 export const COMBO_CASH_ONLY_COPY =
   'Combo bets use cash only. Bonus credit applies to single YES/NO bets only.'
 
-/** Shown when bonus credit would back both sides of a market. */
+/** Shown when bonus credit would back both sides of a market. Cash on the
+ *  other side is refused too (Exchange and House), so no "use cash" advice. */
 export const BONUS_ONE_SIDE_COPY =
-  'Bonus credit can back only one side of a market. Use cash to bet on the other side.'
+  'Bonus credit can back only one side of a market.'
 
 /** API code for backing both sides of a market while a bonus is live. */
 export const BONUS_OPPOSITE_SIDE_CODE = 'BONUS_OPPOSITE_SIDE'
 
 /**
- * Where bonus credit works: only share BUYs on two-way Polymarket markets
- * with no `bookId`. House bets and every book bet are cash only.
- * Wording pending Product approval (Timi's suggestion, 14 Dec).
+ * Where bonus credit works: share BUYs on two-way Polymarket markets, and
+ * back/lay on every Exchange book (sports, AI, SantiBet's own markets,
+ * crypto rounds). House bets and combos are cash only.
  */
 export const BONUS_EXCHANGE_ONLY_COPY =
-  'Bonus credit can only be used on selected Exchange markets.'
+  'Bonus credit can be used on Peer markets. House bets and combos use cash only.'
 
 /** What happens to a bonus stake that never becomes a bet. Pending Product. */
 export const BONUS_REFUND_COPY =
@@ -145,21 +147,63 @@ export const EXCHANGE_BONUS_WIN_COPY =
 /** The lobby filtered to Exchange markets, where bonus credit can be bet. */
 export const EXCHANGE_MARKETS_PATH = '/?bet=exchange'
 
-/** Player text for a bonus refusal: approved wording where we have it,
- *  otherwise the server's reason. */
+/** House bets and combos never take bonus: sending `useBonus` there is
+ *  refused with this code. The app never sends it on those. */
+export const BONUS_HOUSE_NOT_ALLOWED_CODE = 'BONUS_HOUSE_NOT_ALLOWED'
+
+/** Player text for a bonus refusal: the server's own `reason` (it names the
+ *  rule, e.g. "This bonus can't be used on crypto Up/Down rounds"), else our
+ *  wording for the code. */
 export const bonusReasonText = (
   code: string | null | undefined,
   reason: string | null | undefined,
 ) =>
-  code === BONUS_OPPOSITE_SIDE_CODE
+  reason?.trim() ||
+  (code === BONUS_OPPOSITE_SIDE_CODE
     ? BONUS_ONE_SIDE_COPY
     : code === BONUS_MARKET_NOT_ELIGIBLE_CODE
-      ? `This market can’t use bonus credit. ${BONUS_EXCHANGE_ONLY_COPY}`
+      ? 'This bonus can’t be used on this market.'
       : code === BONUS_INSUFFICIENT_BALANCE_CODE
-        ? 'Not enough bonus credit for this stake and its purchase fee.'
+        ? 'Not enough bonus credit for this bet.'
         : code === BONUS_NOT_ACTIVE_CODE
           ? 'That bonus can’t be used any more. Pick another or bet with cash.'
-          : reason
+          : code === BONUS_HOUSE_NOT_ALLOWED_CODE
+            ? 'House bets and combos use cash only.'
+            : null)
+
+/** What each market kind is called in "where this bonus works". */
+const MARKET_KIND_TEXT: Record<BonusMarketKind, string> = {
+  SPORTS: 'sports',
+  AI: 'AI markets',
+  CRYPTO_ROUNDS: 'crypto Up/Down rounds',
+  SANTIBET: 'SantiBet markets',
+  POLYMARKET: 'Polymarket markets',
+}
+
+/** "sports, AI markets and crypto Up/Down rounds". */
+const listText = (items: string[]) =>
+  items.length <= 1
+    ? (items[0] ?? '')
+    : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
+
+/**
+ * Where a bonus can be bet, from its own `rules.marketKinds`. A bonus
+ * granted before the campaign rules has no list: the general line stands.
+ */
+export const bonusWhereCopy = (kinds?: BonusMarketKind[] | null) => {
+  if (!kinds?.length) return BONUS_EXCHANGE_ONLY_COPY
+  const names = kinds.map((k) => MARKET_KIND_TEXT[k] ?? k.toLowerCase())
+  return `Works on Peer bets on ${listText(names)}. House bets and combos use cash only.`
+}
+
+/** The winnings cap, when the bonus has one. Shown before the player bets. */
+export const bonusWinningsCapCopy = (bonus: CurrentBonus) => {
+  if (bonus.maxWinningsKobo == null) return null
+  const left = bonus.winningsLeftKobo ?? bonus.maxWinningsKobo
+  return koboToNumber(left) <= 0
+    ? `This bonus has paid its most in winnings (${formatKobo(bonus.maxWinningsKobo)}).`
+    : `This bonus can pay up to ${formatKobo(left)} more in winnings (${formatKobo(bonus.maxWinningsKobo)} in total).`
+}
 
 /** How a win on this bonus is paid, by where the bonus credits wins. */
 export const bonusWinningsCopy = (creditsTo: 'BONUS_BALANCE' | 'LOCKED_WINNINGS') =>
@@ -183,8 +227,10 @@ export const bonusGoalCopy = (bonus: CurrentBonus) => {
 /** Bonus rules as short player-facing lines. */
 export const bonusRuleLines = (bonus: CurrentBonus) => {
   const { rules } = bonus
+  const cap = bonusWinningsCapCopy(bonus)
   const lines = [
-    BONUS_EXCHANGE_ONLY_COPY,
+    bonusWhereCopy(rules.marketKinds),
+    ...(cap ? [cap] : []),
     EXCHANGE_BONUS_WIN_COPY,
     BONUS_REFUND_COPY,
     `Bets need a chance between ${Math.round(rules.minPrice * 100)}% and ${Math.round(rules.maxPrice * 100)}%.`,
@@ -192,7 +238,7 @@ export const bonusRuleLines = (bonus: CurrentBonus) => {
       rules.minMinutesToClose >= 60 && rules.minMinutesToClose % 60 === 0
         ? `${rules.minMinutesToClose / 60} hour${rules.minMinutesToClose === 60 ? '' : 's'}`
         : `${rules.minMinutesToClose} minutes`
-    } from now.`,
+    } from now${rules.marketKinds?.includes('CRYPTO_ROUNDS') ? ' (crypto Up/Down rounds excepted)' : ''}.`,
     rules.allowLive
       ? 'Live markets are allowed.'
       : "Live (in-play) markets can't use bonus.",

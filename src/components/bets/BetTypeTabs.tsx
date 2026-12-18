@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { BetKind } from '../../types/bet.types'
+import InfoTip from '../globals/InfoTip'
 import {
   LOBBY_BET_KIND,
   LOBBY_BET_TABS,
@@ -49,13 +50,14 @@ const BetTypeTabs = ({
           role='tab'
           aria-selected={value === t.value}
           onClick={() => onChange(t.value)}
-          className={`shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-sm font-semibold whitespace-nowrap transition-colors sm:px-4 ${
+          className={`flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold whitespace-nowrap transition-colors sm:px-4 ${
             value === t.value
               ? 'bg-brand-green text-black dark:text-text-black!'
               : 'text-neutral-10 hover:text-black'
           }`}
         >
           {t.label}
+          {t.tip && <InfoTip text={t.tip} label={`What ${t.label} means`} />}
         </button>
       ))}
     </div>

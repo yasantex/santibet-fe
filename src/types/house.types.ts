@@ -3,6 +3,8 @@
 // Money is kobo as digit strings. A market's books come from
 // GET /house/markets/:id; House bets are quoted, then accepted by quote id.
 
+import type { ExchangeFunding, ExchangeQuoteBonus } from './exchange.types'
+
 export type BookModeApi = 'HOUSE' | 'EXCHANGE'
 export type BookStatus = 'OPEN' | 'SUSPENDED' | 'CLOSED'
 
@@ -220,7 +222,11 @@ export interface SportsExchangeOrder {
   /** True while part is unmatched: that part is not a bet yet. */
   conditional: boolean
   fills: SportsExchangeFill[]
+  /** BONUS: the profit only (the bonus stake is used up). */
   netPayoutMinor: string
+  /** What paid: the stake on a back, the liability on a lay. */
+  funding: ExchangeFunding
+  userBonusId: string | null
   createdAt: string
 }
 
@@ -237,6 +243,11 @@ export interface SportsExchangeOrderPayload {
   stake: string
   idempotencyKey: string
   timeInForce?: 'GTC' | 'IOC' | 'FOK'
+  /** Always sent, so the server never applies a bonus default the slip
+   *  didn't show. */
+  useBonus: boolean
+  /** Which bonus. Left out: the one that expires first. */
+  userBonusId?: string
 }
 
 /** `POST /bets/exchange/quote`: prices a back/lay order. Places nothing. */
@@ -247,6 +258,8 @@ export interface SportsExchangeQuotePayload {
   odds: string
   /** Kobo. */
   stake: string
+  useBonus?: boolean
+  userBonusId?: string
 }
 
 /**
@@ -264,10 +277,15 @@ export interface SportsExchangeQuote {
   exchangeCommissionBps: number
   grossPayoutMinor: string
   charges: Charge[]
-  /** What a win credits, after every charge. Show before the player confirms. */
+  /** What a win credits, after every charge. Show before the player
+   *  confirms. Bonus: the profit only (the bonus stake is used up). */
   netPayoutMinor: string
   /** Display only. */
   netOdds: string
+  funding: ExchangeFunding
+  /** Null when cash pays. If `eligible` is false, show `reason` and block
+   *  the bet: placing it would be refused with `code`. */
+  bonus: ExchangeQuoteBonus | null
 }
 
 // ── Responsible gambling ───────────────────────────────────────────────────

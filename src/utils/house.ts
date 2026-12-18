@@ -43,7 +43,7 @@ export const SUSPENSION_TEXT: Record<string, string> = {
   PENALTY: 'Penalty. Odds are being updated',
   FEED_HALTED: 'Live odds are paused',
   LIVE_ENDED: 'Live betting has ended',
-  IN_PLAY: 'The Exchange closes at kick-off',
+  IN_PLAY: 'Peer betting closes at kick-off',
   // An AI market switching from a pool to its new books (PR #421).
   BOOKS_OPENING: 'This market is opening. Try again in a moment',
 }
@@ -85,7 +85,7 @@ const CODE_TEXT: Record<string, string> = {
   ODDS_INVALID: 'Enter odds above 1.00.',
   ODDS_OUT_OF_RANGE: 'Those odds are too long. The highest is 100.00.',
   ORDER_NOT_FILLABLE: 'Not enough is on offer to match this in full now.',
-  EXCHANGE_DISABLED: 'The Exchange is switched off for now.',
+  EXCHANGE_DISABLED: 'Peer betting is switched off for now.',
   COMBO_TOO_FEW_LEGS: 'Add at least two selections.',
   COMBO_TOO_MANY_LEGS: 'Too many selections for one combo.',
   COMBO_CORRELATED_LEGS: 'Only one selection per match can go in a combo.',

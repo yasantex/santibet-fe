@@ -10,8 +10,11 @@ import SuspendedHint from '../globals/SuspendedHint'
 import TeamLogo from '../markets/TeamLogo'
 import ExchangeOrderBook from './ExchangeOrderBook'
 import ExchangeBonusPicker from '../bonus/ExchangeBonusPicker'
+import InfoTip from '../globals/InfoTip'
+import { Line } from '../house/SlipParts'
+import { TERM_TIPS, sharesTip } from '../../utils/glossary'
 import { useDebounce } from 'use-debounce'
-import { useBonusAwards } from '../../data_layer/bonuses'
+import { useBonusAwards, useBonusEligibility } from '../../data_layer/bonuses'
 import { BONUS_KEY } from '../../data_layer/queryKeys'
 import {
   BONUS_NOT_ACTIVE_CODE,
@@ -62,30 +65,6 @@ import type {
 const QUICK_STAKES = [100, 200, 500, 1000]
 // Prices move in whole naira (1% of a ₦100 share).
 const PRICE_STEP_MINOR = 100
-
-const Line = ({
-  label,
-  value,
-  hint,
-  tone = 'text-black',
-  big,
-}: {
-  label: string
-  value: string
-  hint?: string
-  tone?: string
-  big?: boolean
-}) => (
-  <div className='flex justify-between gap-3'>
-    <span className={big ? `font-medium ${tone}` : 'text-neutral-10'}>
-      {label}
-      {hint && <span className='block text-[11px] font-normal text-placeholder'>{hint}</span>}
-    </span>
-    <span className={`shrink-0 text-right font-bold ${big ? 'text-lg' : ''} ${tone}`}>
-      {value}
-    </span>
-  </div>
-)
 
 interface ExchangePanelProps {
   market: UiMarket
@@ -163,20 +142,44 @@ const ExchangePanel = ({
   // Bonus credit: a share BUY on a market with no book can be paid with one
   // bonus. The picker lists ACTIVE bonuses in the order bets use them; the
   // first is the backend's default. One bonus pays the whole stake plus fee
-  // (no mixing). Outcomes aren't greyed from /bonuses/eligibility yet: it
-  // wrongly refuses every market until a backend fix lands (then a market
-  // that can't take bonus answers BONUS_MARKET_NOT_ELIGIBLE).
+  // (no mixing). /bonuses/eligibility greys the outcomes it can't back.
   const queryClient = useQueryClient()
   const { active: activeBonuses } = useBonusAwards(isSignedIn && bonusAllowed)
-  const bettableBonuses = bonusAllowed
+  const knownBonuses = bonusAllowed
     ? activeBonuses.filter((b) => b.canBet && !b.kycRequired)
     : []
   const [bonusChoice, setBonusChoice] = useState<boolean | null>(null)
   const [pickedBonusId, setPickedBonusId] = useState<string | null>(null)
-  const pickedBonus =
-    bettableBonuses.find((b) => b.id === pickedBonusId) ?? bettableBonuses[0] ?? null
+  // Which outcomes the bonus can back here (for the picked bonus, else the one
+  // that would pay). No live bonus by the server's count: hide the option
+  // rather than grey every outcome.
+  const { data: eligibility } = useBonusEligibility(
+    market.id,
+    isSignedIn && bonusAllowed && knownBonuses.length > 0,
+    knownBonuses.some((b) => b.id === pickedBonusId) ? (pickedBonusId ?? undefined) : undefined,
+  )
+  const bettableBonuses = eligibility && eligibility.bonus == null ? [] : knownBonuses
+  const chosenBonus = bettableBonuses.find((b) => b.id === pickedBonusId) ?? null
   const bonusOn =
-    !!pickedBonus && (bonusChoice ?? bettableBonuses[0]?.rules.defaultUseBonus ?? false)
+    bettableBonuses.length > 0 &&
+    (bonusChoice ?? bettableBonuses[0]?.rules.defaultUseBonus ?? false)
+  // Only the player's own pick is sent. Without one the server pays with the
+  // first bonus allowed on this market, which the quote names.
+  const bonusFields = bonusOn
+    ? { useBonus: true, ...(chosenBonus ? { userBonusId: chosenBonus.id } : {}) }
+    : { useBonus: false }
+
+  // While "Use bonus" is on: why the bonus can't back this outcome, if it
+  // can't. Eligibility covers backing only, at the current price, so the
+  // quote can still refuse (that shows too).
+  const bonusOutcomeReason = (outcomeId: string) => {
+    // Share buys are always backing.
+    if (!bonusOn || !eligibility?.bonus) return null
+    const o = eligibility.outcomes.find((x) => x.outcomeId === outcomeId)
+    return o && !o.eligible
+      ? (bonusReasonText(o.code, o.reason) ?? 'This bonus can’t back this outcome.')
+      : null
+  }
   const { mutateAsync: placeOrder, isPending } = usePlaceExchangeOrder()
   const { positions } = useExchangePositions(market.id, {
     enabled: isSignedIn,
@@ -232,8 +235,7 @@ const ExchangePanel = ({
           outcomeId: outcome.outcomeId,
           quantity: shares,
           limitPriceMinor: String(limitMinor),
-          useBonus: bonusOn,
-          ...(bonusOn && pickedBonus ? { userBonusId: pickedBonus.id } : {}),
+          ...bonusFields,
         }
       : null
   const [debouncedQuoteBody] = useDebounce(quoteBody, 400)
@@ -245,8 +247,18 @@ const ExchangePanel = ({
       ? quoteData
       : null
 
+  // The bonus that pays: the player's pick, else the one the quote named,
+  // else (before a quote) the first in the list.
+  const pickedBonus =
+    chosenBonus ??
+    bettableBonuses.find((b) => b.id === quote?.bonus?.userBonusId) ??
+    bettableBonuses[0] ??
+    null
+  // Bonus bets on shares have no placement fee (the quote's `feeMinor` is "0").
+  const quotedFee = quote ? Number(quote.feeMinor) : 0
+
   // Why the picked bonus can't pay for this bet, if it can't. Limits apply to
-  // the stake (shares × price); the balance has to cover stake plus fee.
+  // the stake (shares × price); the balance has to cover stake plus any fee.
   const bonusRuleMin = Number(pickedBonus?.rules.minStakeKobo ?? 0)
   const bonusRuleMax = Number(pickedBonus?.rules.maxStakeKobo ?? 0)
   const bonusNeedMinor = quote ? Number(quote.totalMinor) : holdMinor
@@ -255,8 +267,10 @@ const ExchangePanel = ({
     : quote?.bonus && !quote.bonus.eligible
       ? (bonusReasonText(quote.bonus.code, quote.bonus.reason) ??
         'This bet can’t use bonus credit.')
-      : bonusNeedMinor > Number(pickedBonus?.balanceKobo ?? 0)
-        ? `Not enough bonus credit for this stake${quote ? ' and its fee' : ''}. Bonus and cash can’t be mixed in one bet.`
+      : outcome && bonusOutcomeReason(outcome.outcomeId)
+        ? bonusOutcomeReason(outcome.outcomeId)
+        : bonusNeedMinor > Number(pickedBonus?.balanceKobo ?? 0)
+        ? `Not enough bonus credit for this stake${quotedFee > 0 ? ' and its fee' : ''}. Bonus and cash can’t be mixed in one bet.`
         : shares > 0 && bonusRuleMin > 0 && holdMinor < bonusRuleMin
           ? `The smallest bonus bet is ${formatKobo(bonusRuleMin)}.`
           : bonusRuleMax > 0 && holdMinor > bonusRuleMax
@@ -298,8 +312,7 @@ const ExchangePanel = ({
         clientOrderId: pendingKey.current,
         // Always explicit, so the server never falls back to a bonus default
         // the slip didn't show.
-        useBonus: bonusOn,
-        ...(bonusOn && pickedBonus ? { userBonusId: pickedBonus.id } : {}),
+        ...bonusFields,
       })
       pendingKey.current = null
       setLastOrder(order)
@@ -314,7 +327,7 @@ const ExchangePanel = ({
               : `Nothing matched at your price`,
       )
     } catch (err) {
-      const { code, message } = exchangeError(err, 'Unable to place order')
+      const { code, message, reason } = exchangeError(err, 'Unable to place order')
       // A refusal is final for this key; a network failure keeps it so a
       // retry can't fill twice.
       if (code) pendingKey.current = null
@@ -325,7 +338,7 @@ const ExchangePanel = ({
         setPickedBonusId(null)
         void queryClient.invalidateQueries({ queryKey: BONUS_KEY })
       }
-      setError(isBonusErrorCode(code) ? (bonusReasonText(code, message) ?? message) : message)
+      setError(isBonusErrorCode(code) ? (bonusReasonText(code, reason ?? message) ?? message) : message)
     }
   }
 
@@ -378,11 +391,11 @@ const ExchangePanel = ({
         <div className='flex flex-col gap-3 rounded-2xl border border-border bg-card p-4'>
           {!isSignedIn ? (
             <p className='py-6 text-center text-sm text-neutral-10'>
-              Sign in to see your Exchange bets.
+              Sign in to see your Peer bets.
             </p>
           ) : mineCount === 0 ? (
             <p className='py-6 text-center text-sm text-neutral-10'>
-              No Exchange bets on this market yet.
+              No Peer bets on this market yet.
             </p>
           ) : (
             <>
@@ -425,7 +438,7 @@ const ExchangePanel = ({
                 {market.title}
               </p>
               <p className='text-xs text-neutral-10'>
-                Exchange · matched with other customers
+                Peer · matched with other customers
               </p>
             </div>
             <div className='flex items-center gap-2 rounded-xl bg-white p-2'>
@@ -434,16 +447,18 @@ const ExchangePanel = ({
                 {outcomes.map((o, i) => {
                   const active = o.outcomeId === outcome?.outcomeId
                   const tone = outcomeTone(market, o.outcomeId, i)
+                  const noBonus = bonusOutcomeReason(o.outcomeId)
                   return (
                     <button
                       key={o.outcomeId}
                       type='button'
+                      title={noBonus ?? undefined}
                       onClick={() => {
                         setError(null)
                         setLastOrder(null)
                         onSelectOutcome(o.outcomeId)
                       }}
-                      className={`min-w-0 flex-1 truncate rounded-lg border px-2 py-1.5 text-xs font-bold uppercase transition-colors ${
+                      className={`min-w-0 flex-1 truncate rounded-lg border px-2 py-1.5 text-xs font-bold uppercase transition-colors ${noBonus ? 'opacity-50' : ''} ${
                         active
                           ? TONE_STYLES[tone].active
                           : 'border-transparent text-neutral-10 hover:text-black'
@@ -475,7 +490,7 @@ const ExchangePanel = ({
           {/* Price */}
           <div className='flex items-center justify-between gap-3'>
             <span className='text-sm font-medium text-black'>
-              Your price
+              Your price <InfoTip text={TERM_TIPS.yourPrice} label='What Your price means' />
               <span className='block text-[11px] font-normal text-neutral-10'>
                 Most you’ll pay per share
               </span>
@@ -569,6 +584,7 @@ const ExchangePanel = ({
                 setPickedBonusId(id)
               }}
               disabledReason={bonusBlocked}
+              payingTitle={chosenBonus ? null : quote?.bonus?.title}
             />
           )}
 
@@ -576,31 +592,37 @@ const ExchangePanel = ({
           <div className='grid grid-cols-2 gap-1 rounded-lg bg-white p-1'>
             {(
               [
-                ['GTC', 'Keep unmatched waiting'],
-                ['IOC', 'Cancel unmatched'],
+                ['GTC', 'Keep unmatched waiting', TERM_TIPS.keepWaiting],
+                ['IOC', 'Cancel unmatched', TERM_TIPS.cancelUnmatched],
               ] as const
-            ).map(([tif, text]) => (
+            ).map(([tif, text, tip]) => (
               <button
                 key={tif}
                 type='button'
                 onClick={() => setTimeInForce(tif)}
-                className={`rounded-md py-1.5 text-[11px] font-semibold transition-colors ${
+                className={`flex items-center justify-center gap-1 rounded-md py-1.5 text-[11px] font-semibold transition-colors ${
                   timeInForce === tif
                     ? 'bg-hover text-black'
                     : 'text-neutral-10 hover:text-black'
                 }`}
               >
                 {text}
+                <InfoTip text={tip} label={`What ${text} means`} size={12} />
               </button>
             ))}
           </div>
 
           {/* Breakdown */}
           <div className='flex flex-col gap-1.5 text-sm'>
-            <Line label='Shares' value={shares > 0 ? shares.toLocaleString() : '-'} />
+            <Line
+              label='Shares'
+              tip={sharesTip(formatMinor(payoutUnit))}
+              value={shares > 0 ? shares.toLocaleString() : '-'}
+            />
             {shares > 0 && (
               <Line
                 label='Matched now'
+                tip={TERM_TIPS.matchedNow}
                 value={`${preview.matchNow.toLocaleString()} of ${shares.toLocaleString()}`}
                 hint={
                   preview.waits > 0
@@ -613,11 +635,17 @@ const ExchangePanel = ({
             )}
             {quote ? (
               <>
-                <Line label='Purchase fee' value={formatMinor(quote.feeMinor)} />
+                <Line
+                  label='Purchase fee'
+                  tip={TERM_TIPS.purchaseFee}
+                  value={bonusOn && quotedFee === 0 ? 'None' : formatMinor(quote.feeMinor)}
+                  hint={bonusOn && quotedFee === 0 ? 'No fee on bonus bets.' : undefined}
+                />
                 {quote.charges.map((c) => (
                   <Line
                     key={c.code}
                     label={c.label}
+                    tip={TERM_TIPS.commission}
                     value={`− ${formatMinor(c.amountMinor)}`}
                     hint={`${c.rateBps / 100}% of profit, if it wins`}
                   />
@@ -626,6 +654,7 @@ const ExchangePanel = ({
             ) : (
               <Line
                 label='Purchase fee'
+                tip={TERM_TIPS.purchaseFee}
                 value='Added on top'
                 hint='The exact fee shows on your order.'
               />
@@ -638,7 +667,11 @@ const ExchangePanel = ({
                 <>
                   <Line
                     label='Paid with'
-                    value={pickedBonus.display?.title || pickedBonus.title}
+                    value={
+                      (!chosenBonus && quote?.bonus?.title) ||
+                      pickedBonus.display?.title ||
+                      pickedBonus.title
+                    }
                   />
                   <Line
                     label='Withdrawable profit if it wins'
@@ -716,7 +749,7 @@ const ExchangePanel = ({
                   ? 'Sign in to bet'
                   : short
                     ? 'Add funds'
-                    : (blocked ?? (bonusOn ? 'Place Bet with bonus' : 'Place Bet (Exchange)'))
+                    : (blocked ?? (bonusOn ? 'Place Bet with bonus' : 'Place Bet (Peer)'))
             }
             variation='primary'
             size='large'
