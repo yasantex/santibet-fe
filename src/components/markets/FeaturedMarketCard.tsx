@@ -37,6 +37,7 @@ import ChartTooltip from './ChartTooltip'
 import ChartRangeTabs from './ChartRangeTabs'
 import ShareMarketButton from './ShareMarketButton'
 import { LiveBadge } from './LiveBits'
+import { CHANCE_TICKS, chanceEndLabels, chanceXAxis } from './chartEndLabels'
 
 const MAX_LINES = 4
 
@@ -124,9 +125,10 @@ const FeaturedMarketCard = ({
     : markets.length - rows.length
   const lead = rows[0]?.market
 
-  // Rolling price markets are best watched live; everything else over a day.
+  // Rolling price markets are best watched live; everything else over its
+  // whole history, as on Polymarket.
   const [range, setRange] = useState<ChartMode>(
-    lead?.durationSeconds ? 'live' : '1d',
+    lead?.durationSeconds ? 'live' : 'all',
   )
 
   const charts = useMarketCharts(
@@ -141,9 +143,15 @@ const FeaturedMarketCard = ({
     charts.map((c) => c.data?.points ?? []),
     rows.map((r) => ({ yes: r.outcome })),
     range,
+    unit === 'percent',
   )
 
   if (!lead) return null
+
+  // Chance charts get the Polymarket look (fixed 0–100%, stepped lines, end
+  // labels); price charts keep an auto-scaled axis around the price.
+  const chance = unit === 'percent' && data.length > 0
+  const x = chance ? chanceXAxis(data) : null
 
   const currentPrice =
     unit === 'usd' ? data[data.length - 1]?.s0 : undefined
@@ -341,16 +349,18 @@ const FeaturedMarketCard = ({
                   dataKey='t'
                   type='number'
                   scale='time'
-                  domain={['dataMin', 'dataMax']}
+                  domain={x ? x.domain : ['dataMin', 'dataMax']}
+                  ticks={x?.ticks}
                   tickFormatter={(t) => chartTimeLabel(Number(t), range)}
                   tick={{ fontSize: 11, fill: 'var(--color-neutral-10)' }}
                   tickLine={false}
                   axisLine={false}
-                  minTickGap={40}
+                  minTickGap={x ? undefined : 40}
                 />
                 <YAxis
                   orientation='right'
-                  domain={chartDomain(unit)}
+                  domain={chance ? [0, 100] : chartDomain(unit)}
+                  ticks={chance ? CHANCE_TICKS : undefined}
                   width={unit === 'usd' ? 64 : 40}
                   tickFormatter={(v) => formatChartTick(Number(v), unit)}
                   tick={{ fontSize: 11, fill: 'var(--color-neutral-10)' }}
@@ -385,16 +395,27 @@ const FeaturedMarketCard = ({
                 {rows.map((r, i) => (
                   <Line
                     key={r.key}
-                    type='monotone'
+                    type={chance ? 'stepAfter' : 'monotone'}
                     dataKey={`s${i}`}
                     name={multi ? r.label : (r.outcome.label ?? 'Chance')}
                     stroke={unit === 'usd' ? 'var(--color-warning)' : LINE_COLORS[i]}
                     strokeWidth={2}
                     dot={false}
+                    activeDot={{ r: 4, strokeWidth: 0 }}
                     connectNulls
                     isAnimationActive={false}
                   />
                 ))}
+                {chance &&
+                  chanceEndLabels({
+                    data,
+                    lines: rows.map((r, i) => ({
+                      key: r.key,
+                      name: multi ? r.label : (r.outcome.label ?? 'Chance'),
+                      value: chanceLabel(r.outcome),
+                      color: LINE_COLORS[i],
+                    })),
+                  })}
               </LineChart>
             </ResponsiveContainer>
           </div>

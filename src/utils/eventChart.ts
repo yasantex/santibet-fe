@@ -1,13 +1,11 @@
 import { CHART_RANGES } from '../data_layer/markets'
 import type { ChartMode, ChartPoint, UiMarket } from '../types/market.types'
 
-/** Line colours for multi-outcome charts, lead outcome first. */
-export const LINE_COLORS = [
-  'var(--color-brand-green)',
-  '#3b82f6',
-  '#f59e0b',
-  '#f97316',
-]
+/**
+ * Line colours for multi-outcome charts, lead outcome first. Strong enough to
+ * read on white and in dark mode, and far apart so close lines stay distinct.
+ */
+export const LINE_COLORS = ['#2563eb', '#f97316', '#14b8a6', '#a855f7']
 
 export type ChartRow = Record<string, number>
 
@@ -21,6 +19,8 @@ export const mergeSeries = (
   series: ChartPoint[][],
   rows: Pick<UiMarket, 'yes'>[],
   range: ChartMode,
+  /** Chance charts only: finish each line at the outcome's current chance. */
+  endAtCurrent = false,
 ): ChartRow[] => {
   const times = [...new Set(series.flatMap((s) => s.map((p) => p.t)))].sort(
     (a, b) => a - b,
@@ -38,10 +38,23 @@ export const mergeSeries = (
     })
     return row
   })
-  if (merged.length > 1) return merged
-
   const now = Date.now()
-  const start = now - (CHART_RANGES[range].windowMs ?? 60 * 60 * 1000)
+  if (merged.length > 1) {
+    if (!endAtCurrent) return merged
+    // End every line at the price shown now, so the chart is never behind the
+    // legend between history refreshes.
+    const end: ChartRow = { t: Math.max(now, merged[merged.length - 1].t) }
+    rows.forEach((m, i) => {
+      const v = m.yes?.percent ?? merged[merged.length - 1][`s${i}`]
+      if (v != null) end[`s${i}`] = v
+    })
+    return [...merged, end]
+  }
+
+  const fallbackMs =
+    CHART_RANGES[range].windowMs ??
+    (range === 'all' ? 7 * 24 * 60 * 60 * 1000 : 60 * 60 * 1000)
+  const start = now - fallbackMs
   return [start, now].map((t) => {
     const row: ChartRow = { t }
     rows.forEach((m, i) => (row[`s${i}`] = m.yes?.percent ?? 0))
