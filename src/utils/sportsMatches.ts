@@ -49,7 +49,7 @@ const time = (iso?: string | null) => new Date(iso ?? '').getTime() || 0
 
 /** Earliest close time among a match's markets; 0 when none has one
  *  (season-long futures like "Team Win Totals" ship `closeTime: null`). */
-const kickoffOf = (ms: UiMarket[]) => {
+export const kickoffOf = (ms: UiMarket[]) => {
   const times = ms.map((m) => time(m.closeTime)).filter(Boolean)
   return times.length ? Math.min(...times) : 0
 }

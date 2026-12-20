@@ -921,13 +921,16 @@ export const CHART_RANGES: Record<
   '6h': { interval: '5m', windowMs: 6 * HOUR_MS },
   '1d': { interval: '15m', windowMs: 24 * HOUR_MS },
   '1w': { interval: '1h', windowMs: 7 * 24 * HOUR_MS },
+  // Everything the history endpoint returns (no clipping). At 1h candles that
+  // is about the last 8 days, until the backend serves coarser candles.
+  all: { interval: '1h', windowMs: null },
 }
 
-/** Short x-axis tick label: time of day, or the date on the week view. */
+/** Short x-axis tick label: time of day, or the date on the week and all views. */
 export const chartTimeLabel = (t: number, mode: ChartMode): string => {
   const d = new Date(t)
   if (Number.isNaN(d.getTime())) return ''
-  return mode === '1w'
+  return mode === '1w' || mode === 'all'
     ? d.toLocaleDateString([], { month: 'short', day: 'numeric' })
     : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
