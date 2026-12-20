@@ -176,7 +176,7 @@ export interface MarketHistoryResponse {
 export type ChartInterval = '1m' | '5m' | '15m' | '1h' | '6h' | '1d'
 /** Chart time range shown as tabs. "live" is the most recent 1-minute ticks;
  *  the rest are look-back windows (last hour, 6 hours, day, week). */
-export type ChartMode = 'live' | '1h' | '6h' | '1d' | '1w'
+export type ChartMode = 'live' | '1h' | '6h' | '1d' | '1w' | 'all'
 
 /** How chart values should be read: a % chance, or an asset price in USD. */
 export type ChartUnit = 'percent' | 'usd'

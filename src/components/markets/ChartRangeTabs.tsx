@@ -6,6 +6,7 @@ const CHART_PERIODS: { label: string; mode: ChartMode }[] = [
   { label: '6H', mode: '6h' },
   { label: '1D', mode: '1d' },
   { label: '1W', mode: '1w' },
+  { label: 'ALL', mode: 'all' },
 ]
 
 type ChartRangeTabsProps = {
@@ -15,7 +16,7 @@ type ChartRangeTabsProps = {
   showLive?: boolean
 }
 
-/** Pill tabs for picking a chart time range (Live / 1H / 6H / 1D / 1W). */
+/** Pill tabs for picking a chart time range (Live / 1H / 6H / 1D / 1W / ALL). */
 const ChartRangeTabs = ({
   value,
   onChange,

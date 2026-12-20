@@ -7,6 +7,7 @@ import MarketInfoAccordion from './MarketInfoAccordion'
 import { useMarketChart } from '../../data_layer/markets'
 import GameLines from './GameLines'
 import EventOutcomesChart from './EventOutcomesChart'
+import MatchHeader from './MatchHeader'
 import BookModeCards, { type BookMode } from '../exchange/BookModeCards'
 import ExchangeTable, { type ExchangeTableRow } from '../exchange/ExchangeTable'
 import HowItWorksCard from '../exchange/HowItWorksCard'
@@ -335,6 +336,13 @@ const MultiChoiceEventView = ({
             </h1>
           </div>
         </div>
+
+        <MatchHeader
+          teams={event.teams}
+          markets={markets}
+          live={event.live}
+          liveState={event.liveState}
+        />
 
         <BookModeCards
           modes={modes}
