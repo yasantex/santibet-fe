@@ -1040,6 +1040,7 @@ const CategoryPage = () => {
                     <MarketCard
                       key={item.market.id}
                       market={item.market}
+                      daily={active !== 'All' && !!item.market.pinned}
                       onSelect={goToMarket}
                       onSelectOutcome={handleOutcome}
                       onSave={toggleFavorite}

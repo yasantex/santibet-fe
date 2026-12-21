@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { ArrowRight01Icon, FireIcon } from '@hugeicons/core-free-icons'
 import { Link } from 'react-router'
 import FeaturedCarousel from '../components/markets/FeaturedCarousel'
 import MarketCard from '../components/markets/MarketCard'
@@ -13,12 +15,14 @@ import {
   useEvents,
   useEventsInfinite,
   useLiveBets,
+  useLobbyCategories,
   useLobbyHome,
   type EventQueryParams,
 } from '../data_layer/markets'
 import { Button } from '../components/globals/Button'
 import { useFavorites } from '../hooks/useFavorites'
-import { marketHref } from '../utils/marketDisplay'
+import { marketHref, marketSport } from '../utils/marketDisplay'
+import { orderedTopLeagues, topLeagueOf } from '../utils/footballLeagues'
 import type { UiEvent, UiMarket, UiOutcome } from '../types/market.types'
 import { formatNairaCompact } from '../utils/functions'
 import { pickHotTopics } from '../utils/topicRelevance'
@@ -30,6 +34,75 @@ type MarketFilters = Record<'status' | 'sort', string[]>
 
 const FEATURED_COUNT = 5
 const HOT_PICKS_COUNT = 5
+/** Cards in each Live now row. */
+const LIVE_NOW_COUNT = 12
+
+/** Live now has a row per kind, in this order: sports, crypto, then the rest. */
+const LIVE_ROWS = [
+  { key: 'sports', label: 'Sports' },
+  { key: 'crypto', label: 'Crypto' },
+  { key: 'other', label: 'More live markets' },
+] as const
+type LiveRowKey = (typeof LIVE_ROWS)[number]['key']
+
+const slugOf = (e: UiEvent) => (e.categorySlug ?? e.category).toLowerCase()
+
+/** Sports subcategory slug → its name, from the admin category tree. */
+type SportSubs = Map<string, string>
+
+const liveRowOf = (e: UiEvent, sportSubs: SportSubs): LiveRowKey => {
+  const slug = slugOf(e)
+  if (
+    slug === 'sports' ||
+    sportSubs.has(slug) ||
+    e.markets.some((m) => marketSport(m)) ||
+    (e.teams?.length ?? 0) >= 2
+  )
+    return 'sports'
+  return slug === 'crypto' ? 'crypto' : 'other'
+}
+
+// As on the Sports page, Soccer (Polymarket) and Football (API-Sports) are one.
+const SPORT_ALIASES: Record<string, string> = { soccer: 'Football' }
+
+/** A live sports event's sport, named as on the Sports page. */
+const sportOf = (e: UiEvent, sportSubs: SportSubs): string => {
+  const name =
+    e.markets.map((m) => marketSport(m)).find(Boolean) ??
+    sportSubs.get(slugOf(e)) ??
+    'Other'
+  return SPORT_ALIASES[name.toLowerCase()] ?? name
+}
+
+const eventVolume = (e: UiEvent) =>
+  e.markets.reduce((sum, m) => sum + (m.volume || 0), 0)
+
+/**
+ * Live sports, most important first: the top leagues in the Sports page's
+ * order (Champions League first in a week it's played), then the sports with
+ * the most money on their live games, then the busiest games.
+ */
+const rankLiveSports = (events: UiEvent[], sportSubs: SportSubs) => {
+  const markets = events.flatMap((e) => e.markets)
+  const leagues = orderedTopLeagues(markets)
+  const leagueRank = (e: UiEvent) => {
+    const top = e.markets.map((m) => topLeagueOf(m)).find(Boolean)
+    const i = top ? leagues.indexOf(top) : -1
+    return i < 0 ? leagues.length : i
+  }
+  const sportVolume = new Map<string, number>()
+  for (const e of events) {
+    const sport = sportOf(e, sportSubs)
+    sportVolume.set(sport, (sportVolume.get(sport) ?? 0) + eventVolume(e))
+  }
+  const sportScore = (e: UiEvent) => sportVolume.get(sportOf(e, sportSubs)) ?? 0
+  return [...events].sort(
+    (a, b) =>
+      leagueRank(a) - leagueRank(b) ||
+      sportScore(b) - sportScore(a) ||
+      eventVolume(b) - eventVolume(a),
+  )
+}
 
 // Rolling "<Coin> <interval> — Up or Down" series that always get a hero slide.
 // pickHotTopics skips short-interval series, so they're picked separately.
@@ -108,10 +181,55 @@ const MarketsDashboard = () => {
   // Every admin-featured event, not just the few /lobby/home returns.
   const { data: featuredData } = useEvents({ featured: true, limit: 50 })
   // In-play sports + rolling crypto rounds — the same set as the /live page.
-  const { events: allLiveEvents } = useLiveBets({ limit: 12 })
-  const liveEvents = useMemo<UiEvent[]>(
-    () => allLiveEvents.slice(0, 12),
-    [allLiveEvents],
+  const { events: allLiveEvents } = useLiveBets({ limit: 40 })
+  const { data: lobbyCategories } = useLobbyCategories()
+  const sportSubs = useMemo<SportSubs>(
+    () =>
+      new Map(
+        (lobbyCategories ?? [])
+          .filter((c) => c.parentSlug?.toLowerCase() === 'sports')
+          .map((c) => [c.slug.toLowerCase(), c.name]),
+      ),
+    [lobbyCategories],
+  )
+  // Chips over the Sports row: each sport with live games, most bet first.
+  const liveSports = useMemo(() => {
+    const ranked = rankLiveSports(
+      allLiveEvents.filter((e) => liveRowOf(e, sportSubs) === 'sports'),
+      sportSubs,
+    )
+    const counts = new Map<string, number>()
+    for (const e of ranked) {
+      const sport = sportOf(e, sportSubs)
+      counts.set(sport, (counts.get(sport) ?? 0) + 1)
+    }
+    // Map order follows the ranking; "Other" goes last.
+    return [...counts.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => Number(a.name === 'Other') - Number(b.name === 'Other'))
+  }, [allLiveEvents, sportSubs])
+  const [liveSport, setLiveSport] = useState<string | null>(null)
+  // A picked sport with no live games left falls back to all.
+  const pickedSport = liveSports.some((s) => s.name === liveSport)
+    ? liveSport
+    : null
+  // One row per kind; empty rows are left out. Sports lead with the top
+  // leagues and best-bet games, the others keep the feed's order.
+  const liveRows = useMemo(
+    () =>
+      LIVE_ROWS.map((row) => {
+        const events = allLiveEvents.filter(
+          (e) =>
+            liveRowOf(e, sportSubs) === row.key &&
+            (row.key !== 'sports' ||
+              !pickedSport ||
+              sportOf(e, sportSubs) === pickedSport),
+        )
+        const ordered =
+          row.key === 'sports' ? rankLiveSports(events, sportSubs) : events
+        return { ...row, events: ordered.slice(0, LIVE_NOW_COUNT) }
+      }).filter((row) => row.events.length > 0),
+    [allLiveEvents, sportSubs, pickedSport],
   )
   const liveEventIds = useMemo(
     () => new Set(allLiveEvents.map((e) => e.id)),
@@ -266,37 +384,49 @@ const MarketsDashboard = () => {
         {isHomeLoading ? (
           <div className='h-85 animate-pulse rounded-lg bg-card' />
         ) : (
-          <div className='flex flex-col gap-4 rounded-lg bg-card p-4'>
-            <h2 className='text-xs font-semibold text-neutral-10 uppercase'>
-              Hot Picks
-            </h2>
-            <div className='flex flex-col divide-y divide-border/40'>
-              {hotPicks.map(({ event, volume }) => (
-                <button
-                  key={event.id}
-                  type='button'
-                  onClick={() => goToEvent(event)}
-                  className='flex items-center justify-between gap-4 py-3 text-left hover:bg-hover cursor-pointer p-2.5'
-                >
-                  <span className='line-clamp-2 text-sm text-black'>
-                    {event.title}
-                  </span>
-                  <span className='shrink-0 text-sm font-semibold text-neutral-10'>
-                    {volume > 0 ? formatNairaCompact(volume) : 'New'}
-                  </span>
-                </button>
+          <div className='flex flex-col gap-2 rounded-lg bg-card p-4'>
+            <h2 className='text-lg font-bold text-black'>Hot picks</h2>
+            <ol className='flex flex-col'>
+              {hotPicks.map(({ event, volume }, i) => (
+                <li key={event.id}>
+                  <button
+                    type='button'
+                    onClick={() => goToEvent(event)}
+                    className='flex w-full cursor-pointer items-center gap-3 rounded-md px-1 py-2.5 text-left hover:bg-hover'
+                  >
+                    <span className='w-4 shrink-0 text-sm text-neutral-10 tabular-nums'>
+                      {i + 1}
+                    </span>
+                    <span className='min-w-0 flex-1 truncate text-sm font-medium text-black'>
+                      {event.title}
+                    </span>
+                    <span className='shrink-0 text-sm text-neutral-10 tabular-nums'>
+                      {formatNairaCompact(volume)} Vol.
+                    </span>
+                    <HugeiconsIcon
+                      icon={FireIcon}
+                      size={16}
+                      className='shrink-0 text-error'
+                    />
+                    <HugeiconsIcon
+                      icon={ArrowRight01Icon}
+                      size={16}
+                      className='shrink-0 text-neutral-10'
+                    />
+                  </button>
+                </li>
               ))}
-              {!hotPicks.length && (
-                <p className='py-3 text-sm text-neutral-10'>
-                  No hot picks right now.
-                </p>
-              )}
-            </div>
+            </ol>
+            {!hotPicks.length && (
+              <p className='py-3 text-sm text-neutral-10'>
+                No hot picks right now.
+              </p>
+            )}
           </div>
         )}
       </div>
 
-      {liveEvents.length > 0 && (
+      {liveRows.length > 0 && (
         <section className='flex flex-col gap-3'>
           <div className='flex items-center justify-between'>
             <div className='flex items-center gap-2'>
@@ -312,17 +442,48 @@ const MarketsDashboard = () => {
               See all
             </Link>
           </div>
-          <div className='hide-scroll-bar flex gap-4 overflow-x-auto pb-1'>
-            {liveEvents.map((event) => (
-              <div key={event.id} className='w-[280px] shrink-0'>
-                <LiveEventCard
-                  event={event}
-                  onSelectMarket={goToMarket}
-                  onSelectOutcome={goToTrade}
-                />
+          {liveRows.map((row) => (
+            <div key={row.key} className='flex flex-col gap-2'>
+              <div className='hide-scroll-bar flex items-center gap-2 overflow-x-auto'>
+                <h3 className='shrink-0 text-xs font-semibold text-neutral-10 uppercase'>
+                  {row.label}
+                </h3>
+                {row.key === 'sports' &&
+                  liveSports.length > 1 &&
+                  [
+                    { name: null, label: 'All' },
+                    ...liveSports.map((sp) => ({
+                      name: sp.name,
+                      label: `${sp.name} ${sp.count}`,
+                    })),
+                  ].map((chip) => (
+                    <button
+                      key={chip.name ?? 'all'}
+                      type='button'
+                      onClick={() => setLiveSport(chip.name)}
+                      className={`shrink-0 cursor-pointer rounded-full px-3 py-1 text-xs font-semibold ${
+                        pickedSport === chip.name
+                          ? 'bg-black text-white'
+                          : 'bg-card text-neutral-10 hover:text-black'
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
               </div>
-            ))}
-          </div>
+              <div className='hide-scroll-bar flex gap-4 overflow-x-auto pb-1'>
+                {row.events.map((event) => (
+                  <div key={event.id} className='w-[280px] shrink-0'>
+                    <LiveEventCard
+                      event={event}
+                      onSelectMarket={goToMarket}
+                      onSelectOutcome={goToTrade}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
         </section>
       )}
 

@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useEvent } from '../data_layer/markets'
+import { isEventNotFound, useEvent } from '../data_layer/markets'
 import { marketSport, moreMarketsSlug } from '../utils/marketDisplay'
 import type { UiMarket } from '../types/market.types'
 
@@ -35,6 +35,13 @@ const useFullEvent = (
     markets,
     isLoading: own.isLoading || parent.isLoading,
     isError: own.isError,
+    /** A SantiBet event the player was looking at has gone from the feed:
+     *  a daily question whose round has closed (the next opens tomorrow). */
+    roundClosed:
+      !!own.data &&
+      own.data.source !== 'IMPORTED' &&
+      own.isError &&
+      isEventNotFound(own.error),
   }
 }
 
