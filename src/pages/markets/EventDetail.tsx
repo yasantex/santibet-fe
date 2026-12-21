@@ -3,6 +3,7 @@ import { useCategoryCrumbs } from '../../hooks/useCategoryCrumbs'
 import useFullEvent from '../../hooks/useFullEvent'
 import MultiChoiceEventView from '../../components/markets/MultiChoiceEventView'
 import PageNav from '../../components/globals/PageNav'
+import RoundClosed from '../../components/markets/RoundClosed'
 import { isMultiChoiceEvent, marketHref } from '../../utils/marketDisplay'
 import { leadMarket } from '../../utils/gameLines'
 import Seo from '../../seo/Seo'
@@ -19,14 +20,14 @@ const EVENT_POLL_MS = 30_000
 const EventDetail = () => {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { event, markets, isLoading, isError } = useFullEvent(id, {
+  const { event, markets, isLoading, isError, roundClosed } = useFullEvent(id, {
     refetchMs: EVENT_POLL_MS,
   })
   const multiChoice = !!event && !isLoading && isMultiChoiceEvent(event.markets)
   const categoryCrumbs = useCategoryCrumbs(event?.categorySlug, event?.category)
 
   const lead =
-    event && !isLoading && !multiChoice ? leadMarket(event, event.markets) : undefined
+    event && !isLoading && !multiChoice && !roundClosed ? leadMarket(event, event.markets) : undefined
   if (event && lead) {
     return <Navigate to={marketHref({ id: lead.id, eventId: event.id })} replace />
   }
@@ -55,7 +56,9 @@ const EventDetail = () => {
       <PageNav
         crumbs={event ? [...categoryCrumbs, { label: event.title }] : []}
       />
-      {isLoading ? (
+      {roundClosed ? (
+        <RoundClosed title={event?.title} categorySlug={event?.categorySlug} />
+      ) : isLoading ? (
         <div className='grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]'>
           <div className='h-96 animate-pulse rounded-2xl bg-card' />
           <div className='h-96 animate-pulse rounded-2xl bg-card' />
