@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { ArrowRight01Icon, FireIcon } from '@hugeicons/core-free-icons'
 import { Link } from 'react-router'
 import FeaturedCarousel from '../components/markets/FeaturedCarousel'
 import MarketCard from '../components/markets/MarketCard'
@@ -30,6 +32,22 @@ type MarketFilters = Record<'status' | 'sort', string[]>
 
 const FEATURED_COUNT = 5
 const HOT_PICKS_COUNT = 5
+/** Cards in each Live now row. */
+const LIVE_NOW_COUNT = 12
+
+/** Live now has a row per kind, in this order: sports, crypto, then the rest. */
+const LIVE_ROWS = [
+  { key: 'sports', label: 'Sports' },
+  { key: 'crypto', label: 'Crypto' },
+  { key: 'other', label: 'More live markets' },
+] as const
+type LiveRowKey = (typeof LIVE_ROWS)[number]['key']
+
+const liveRowOf = (e: UiEvent): LiveRowKey => {
+  const slug = (e.categorySlug ?? e.category).toLowerCase()
+  if (slug === 'sports' || (e.teams?.length ?? 0) >= 2) return 'sports'
+  return slug === 'crypto' ? 'crypto' : 'other'
+}
 
 // Rolling "<Coin> <interval> — Up or Down" series that always get a hero slide.
 // pickHotTopics skips short-interval series, so they're picked separately.
@@ -108,9 +126,16 @@ const MarketsDashboard = () => {
   // Every admin-featured event, not just the few /lobby/home returns.
   const { data: featuredData } = useEvents({ featured: true, limit: 50 })
   // In-play sports + rolling crypto rounds — the same set as the /live page.
-  const { events: allLiveEvents } = useLiveBets({ limit: 12 })
-  const liveEvents = useMemo<UiEvent[]>(
-    () => allLiveEvents.slice(0, 12),
+  const { events: allLiveEvents } = useLiveBets({ limit: 40 })
+  // One row per kind, each in the feed's order; empty rows are left out.
+  const liveRows = useMemo(
+    () =>
+      LIVE_ROWS.map((row) => ({
+        ...row,
+        events: allLiveEvents
+          .filter((e) => liveRowOf(e) === row.key)
+          .slice(0, LIVE_NOW_COUNT),
+      })).filter((row) => row.events.length > 0),
     [allLiveEvents],
   )
   const liveEventIds = useMemo(
@@ -266,37 +291,49 @@ const MarketsDashboard = () => {
         {isHomeLoading ? (
           <div className='h-85 animate-pulse rounded-lg bg-card' />
         ) : (
-          <div className='flex flex-col gap-4 rounded-lg bg-card p-4'>
-            <h2 className='text-xs font-semibold text-neutral-10 uppercase'>
-              Hot Picks
-            </h2>
-            <div className='flex flex-col divide-y divide-border/40'>
-              {hotPicks.map(({ event, volume }) => (
-                <button
-                  key={event.id}
-                  type='button'
-                  onClick={() => goToEvent(event)}
-                  className='flex items-center justify-between gap-4 py-3 text-left hover:bg-hover cursor-pointer p-2.5'
-                >
-                  <span className='line-clamp-2 text-sm text-black'>
-                    {event.title}
-                  </span>
-                  <span className='shrink-0 text-sm font-semibold text-neutral-10'>
-                    {volume > 0 ? formatNairaCompact(volume) : 'New'}
-                  </span>
-                </button>
+          <div className='flex flex-col gap-2 rounded-lg bg-card p-4'>
+            <h2 className='text-lg font-bold text-black'>Hot picks</h2>
+            <ol className='flex flex-col'>
+              {hotPicks.map(({ event, volume }, i) => (
+                <li key={event.id}>
+                  <button
+                    type='button'
+                    onClick={() => goToEvent(event)}
+                    className='flex w-full cursor-pointer items-center gap-3 rounded-md px-1 py-2.5 text-left hover:bg-hover'
+                  >
+                    <span className='w-4 shrink-0 text-sm text-neutral-10 tabular-nums'>
+                      {i + 1}
+                    </span>
+                    <span className='min-w-0 flex-1 truncate text-sm font-medium text-black'>
+                      {event.title}
+                    </span>
+                    <span className='shrink-0 text-sm text-neutral-10 tabular-nums'>
+                      {formatNairaCompact(volume)} Vol.
+                    </span>
+                    <HugeiconsIcon
+                      icon={FireIcon}
+                      size={16}
+                      className='shrink-0 text-error'
+                    />
+                    <HugeiconsIcon
+                      icon={ArrowRight01Icon}
+                      size={16}
+                      className='shrink-0 text-neutral-10'
+                    />
+                  </button>
+                </li>
               ))}
-              {!hotPicks.length && (
-                <p className='py-3 text-sm text-neutral-10'>
-                  No hot picks right now.
-                </p>
-              )}
-            </div>
+            </ol>
+            {!hotPicks.length && (
+              <p className='py-3 text-sm text-neutral-10'>
+                No hot picks right now.
+              </p>
+            )}
           </div>
         )}
       </div>
 
-      {liveEvents.length > 0 && (
+      {liveRows.length > 0 && (
         <section className='flex flex-col gap-3'>
           <div className='flex items-center justify-between'>
             <div className='flex items-center gap-2'>
@@ -312,17 +349,24 @@ const MarketsDashboard = () => {
               See all
             </Link>
           </div>
-          <div className='hide-scroll-bar flex gap-4 overflow-x-auto pb-1'>
-            {liveEvents.map((event) => (
-              <div key={event.id} className='w-[280px] shrink-0'>
-                <LiveEventCard
-                  event={event}
-                  onSelectMarket={goToMarket}
-                  onSelectOutcome={goToTrade}
-                />
+          {liveRows.map((row) => (
+            <div key={row.key} className='flex flex-col gap-2'>
+              <h3 className='text-xs font-semibold text-neutral-10 uppercase'>
+                {row.label}
+              </h3>
+              <div className='hide-scroll-bar flex gap-4 overflow-x-auto pb-1'>
+                {row.events.map((event) => (
+                  <div key={event.id} className='w-[280px] shrink-0'>
+                    <LiveEventCard
+                      event={event}
+                      onSelectMarket={goToMarket}
+                      onSelectOutcome={goToTrade}
+                    />
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            </div>
+          ))}
         </section>
       )}
 

@@ -112,6 +112,8 @@ const EventOutcomesChart = ({ markets, labels }: EventOutcomesChartProps) => {
             ))}
             {chanceEndLabels({
               data,
+              // h-56 / md:h-72, less the time axis and top margin.
+              plotHeight: 180,
               lines: rows.map((m, i) => ({
                 key: m.id,
                 name: labels.get(m.id) ?? m.title,
