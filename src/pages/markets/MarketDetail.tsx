@@ -17,6 +17,7 @@ import TradePanel from '../../components/markets/TradePanel'
 import GameLines from '../../components/markets/GameLines'
 import MarketInfoAccordion from '../../components/markets/MarketInfoAccordion'
 import MultiChoiceEventView from '../../components/markets/MultiChoiceEventView'
+import RoundClosed from '../../components/markets/RoundClosed'
 import ComboMarketPanel from '../../components/combo/ComboMarketPanel'
 import { LiveBadge, ScoreBoard } from '../../components/markets/LiveBits'
 import MatchCentre from '../../components/match-centre/MatchCentre'
@@ -111,6 +112,7 @@ const MarketDetail = () => {
     event,
     markets: eventMarkets,
     isLoading: eventLoading,
+    roundClosed,
   } = useFullEvent(eventId, { refetchMs: EVENT_POLL_MS })
   // The event's copy shows while a newly picked market loads.
   const market =
@@ -325,6 +327,16 @@ const MarketDetail = () => {
           <div className='h-96 animate-pulse rounded-2xl bg-card' />
           <div className='h-96 animate-pulse rounded-2xl bg-card' />
         </div>
+      </main>
+    )
+  }
+
+  // A daily question's round closed while the player was here.
+  if (roundClosed) {
+    return (
+      <main className='mx-auto flex w-full max-w-6xl flex-col px-3 md:px-8'>
+        {seo}
+        <RoundClosed title={event?.title} categorySlug={event?.categorySlug} />
       </main>
     )
   }

@@ -12,6 +12,7 @@ import ComboSlipMount from '../components/combo/ComboSlipMount'
 import BackToTop from '../components/globals/BackToTop'
 import SupportProvider from '../support/SupportProvider'
 import SupportLauncher from '../components/support/SupportLauncher'
+import InstallPrompt from '../components/globals/InstallPrompt'
 import BadgeCelebration from '../components/points/BadgeCelebration'
 import BonusGrantedModal from '../components/bonus/BonusGrantedModal'
 import useReferralCapture from '../hooks/useReferralCapture'
@@ -64,6 +65,7 @@ const AppLayout = () => {
         <ComboSlipMount />
         <BackToTop />
         <SupportLauncher />
+        <InstallPrompt />
       </div>
     </SupportProvider>
   )

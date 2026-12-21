@@ -246,6 +246,8 @@ export const normalizeLobbyEvent = (e: LobbyEvent): UiEvent => {
     liveState: e.liveState ?? null,
     matchCentre: e.matchCentre ?? false,
     featured: e.featured ?? false,
+    pinned: e.pinned ?? false,
+    source: e.source,
     teams: e.teams ?? null,
     recentBetCount: e.recentBetCount ?? null,
     marketCount: e.marketCount ?? e.markets?.length ?? 0,
@@ -258,6 +260,7 @@ export const normalizeLobbyEvent = (e: LobbyEvent): UiEvent => {
       league: e.league ?? null,
       parentEventId: e.parentEventId ?? null,
       recentBetCount: e.recentBetCount ?? null,
+      pinned: e.pinned ?? false,
     })),
   }
 }
@@ -832,6 +835,12 @@ export const useLobbyHome = (limit = 12) =>
 /** `id` may also be a lobby slug. `optional`: a 404 is expected (e.g. a
  *  match with no "More Markets" sibling), so don't retry it. `refetchMs`:
  *  re-poll prices on that interval. */
+/** The event isn't there (any more): a daily question between rounds, say. */
+export const isEventNotFound = (err: unknown) =>
+  isAxiosError(err) &&
+  err.response?.status === 404 &&
+  (err.response?.data?.code ?? 'EVENT_NOT_FOUND') === 'EVENT_NOT_FOUND'
+
 export const useEvent = (
   id?: string,
   {

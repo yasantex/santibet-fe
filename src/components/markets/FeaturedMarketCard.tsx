@@ -409,6 +409,8 @@ const FeaturedMarketCard = ({
                 {chance &&
                   chanceEndLabels({
                     data,
+                    // h-44 / md:h-52, less the time axis and top margin.
+                    plotHeight: 140,
                     lines: rows.map((r, i) => ({
                       key: r.key,
                       name: multi ? r.label : (r.outcome.label ?? 'Chance'),

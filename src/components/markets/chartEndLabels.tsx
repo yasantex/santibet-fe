@@ -4,33 +4,33 @@ import type { ChartRow } from '../../utils/eventChart'
 /** Fixed 0–100% scale for chance charts, as on Polymarket. */
 export const CHANCE_TICKS = [0, 25, 50, 75, 100]
 /** Room to the right of the last point for the end labels, as a share of the time span. */
-const LABEL_ROOM = 0.3
-/** Smallest vertical gap between two end labels, in percentage points. */
-const LABEL_GAP = 12
+const LABEL_ROOM = 0.42
+/** Height one end label needs, in pixels (a single 13px line plus air). */
+const LABEL_PX = 20
 const X_TICK_COUNT = 4
 
 /** "Draw (Arsenal FC vs. Man Utd)" → "Draw", then cut to fit beside the line. */
 const shortName = (full = '') => {
   const name = full.replace(/\s*\(.*\)\s*$/, '') || full
-  return name.length > 13 ? `${name.slice(0, 12).trimEnd()}…` : name
+  return name.length > 11 ? `${name.slice(0, 10).trimEnd()}…` : name
 }
 
 /**
  * Spread the end labels so close chances (9% and 6%) don't print on top of
- * each other: highest first, each at least LABEL_GAP below the one above,
+ * each other: highest first, each at least one label height below the one above,
  * then pushed back up if the lowest falls off the bottom.
  */
-const spreadLabels = (values: number[]): number[] => {
+const spreadLabels = (values: number[], gap: number): number[] => {
   const order = values.map((v, i) => ({ v, i })).sort((a, b) => b.v - a.v)
   const placed: number[] = []
   order.forEach(({ v }, k) => {
     placed[k] =
       k === 0
-        ? Math.min(v, 100 - LABEL_GAP / 3)
-        : Math.min(v, placed[k - 1] - LABEL_GAP)
+        ? Math.min(v, 100 - gap / 3)
+        : Math.min(v, placed[k - 1] - gap)
   })
   for (let k = placed.length - 1; k >= 0; k--) {
-    const min = k === placed.length - 1 ? LABEL_GAP / 2 : placed[k + 1] + LABEL_GAP
+    const min = k === placed.length - 1 ? gap / 2 : placed[k + 1] + gap
     if (placed[k] < min) placed[k] = min
   }
   const out: number[] = []
@@ -61,15 +61,20 @@ export const chanceXAxis = (data: ChartRow[]) => {
 export const chanceEndLabels = ({
   data,
   lines,
+  plotHeight,
 }: {
   data: ChartRow[]
+  /** Height of the plot area in pixels: sets how far apart the labels sit. */
+  plotHeight: number
   /** One per line, in series order (s0, s1, …). */
   lines: { key: string; name: string; value: string; color: string }[]
 }) => {
   const last = data[data.length - 1]
   if (!last) return null
   const ends = lines.map((_, i) => last[`s${i}`] ?? 0)
-  const labelAt = spreadLabels(ends)
+  // Percentage points one label takes up on this chart.
+  const gap = (LABEL_PX / Math.max(plotHeight, 1)) * 100
+  const labelAt = spreadLabels(ends, gap)
 
   return [
     ...lines.map((line, i) => (
@@ -95,11 +100,9 @@ export const chanceEndLabels = ({
           cx == null || cy == null ? (
             <g />
           ) : (
-            <text x={cx + 10} y={cy} fill={line.color}>
-              <tspan x={cx + 10} dy={-3} fontSize={11}>
-                {shortName(line.name)}
-              </tspan>
-              <tspan x={cx + 10} dy={16} fontSize={15} fontWeight={700}>
+            <text x={cx + 10} y={cy} dy={4} fill={line.color}>
+              <tspan fontSize={11}>{shortName(line.name)}</tspan>
+              <tspan dx={5} fontSize={13} fontWeight={700}>
                 {line.value}
               </tspan>
             </text>

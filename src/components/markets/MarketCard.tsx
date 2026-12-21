@@ -162,6 +162,9 @@ interface MarketCardProps {
   /** Outcome currently selected on this card (e.g. added to the combo slip);
    *  gets a highlighted ring. */
   activeOutcomeId?: string | null
+  /** Mark a pinned daily question ("Daily", and its day in place of the
+   *  category). Category pages only. */
+  daily?: boolean
 }
 
 const MarketCard = ({
@@ -174,6 +177,7 @@ const MarketCard = ({
   live = false,
   countdown = false,
   activeOutcomeId = null,
+  daily = false,
 }: MarketCardProps) => {
   const outcomes = market.outcomes ?? []
   // Binary yes/no markets keep the familiar green/no red split. Anything with
@@ -238,8 +242,13 @@ const MarketCard = ({
             </div>
           )}
           <span className='text-xs font-medium text-neutral-10'>
-            {market.category}
+            {daily && market.subtitle?.trim() ? market.subtitle : market.category}
           </span>
+          {daily && (
+            <span className='rounded-full bg-brand-green/30 px-2 py-0.5 text-[10px] font-bold text-black uppercase'>
+              Daily
+            </span>
+          )}
           {live && (
             <span className='flex items-center gap-1 rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-bold text-blue-500'>
               <span className='h-1.5 w-1.5 animate-pulse rounded-full bg-blue-500' />

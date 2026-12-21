@@ -239,6 +239,9 @@ export interface UiMarket {
   /** Parent event's teams (with logos), stamped from the event feed. Absent on
    *  markets fetched on their own — the single-market endpoint omits them. */
   teams?: EventTeam[] | null
+  /** A pinned daily question, stamped from the event feed. Only meaningful
+   *  inside a category: the home feed shows it as an ordinary card. */
+  pinned?: boolean
   subtitle: string
   category: string
   /** Category slug (lower-case). Matches `/category/:slug` routes even when
@@ -297,6 +300,11 @@ export interface UiEvent {
   marketCount?: number
   /** Admin-featured (Events → Featured); always gets a hero chart slide. */
   featured?: boolean
+  /** A pinned daily question: listed first in its category, marked "Daily". */
+  pinned?: boolean
+  /** Where the event comes from: "IMPORTED" for partner markets, otherwise
+   *  SantiBet's own (lobby feed only). */
+  source?: string
   /** Sports fixtures: the two teams, with logos. */
   teams?: EventTeam[] | null
   /** Bets in the Trending window (`sort=most_bets` only). */
@@ -391,6 +399,8 @@ export interface LobbyEvent {
   parentEventId?: string | null
   league?: { slug: string; name: string; country: string | null } | null
   featured: boolean
+  /** Daily question pinned to the top of its category (category feeds only). */
+  pinned?: boolean
   hot?: boolean // operator-curated hot pick (admin → Events → Hot pick)
   live?: boolean
   liveState?: LiveState | null
