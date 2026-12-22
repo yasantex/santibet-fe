@@ -10,6 +10,8 @@ import {
   SentIcon,
 } from '@hugeicons/core-free-icons'
 import { useFaqs } from '../../data_layer/pages'
+import { useHelpMenu } from '../../data_layer/supportHelp'
+import type { HelpTopic } from '../../types/supportHelp.types'
 
 /** FAQs shown before the player searches; "See all" opens the full page. */
 const FAQ_PREVIEW = 5
@@ -47,8 +49,9 @@ const Row = ({
 
 /**
  * The support home, opened from the floating Support button: a greeting,
- * past messages, the FAQs with a search, and "Send us a message" for when the
- * FAQs don't answer it. Most players reach for Support rather than the FAQ
+ * past messages, the help menu (common issues, then "Something else"), the
+ * FAQs with a search, and "Send us a message" for when the FAQs don't answer
+ * it. Most players reach for Support rather than the FAQ
  * page, so the answers sit here first.
  */
 const SupportHome = ({
@@ -58,6 +61,7 @@ const SupportHome = ({
   hasConversation,
   onMessages,
   onSend,
+  onTopic,
   onClose,
 }: {
   firstName?: string | null
@@ -67,9 +71,13 @@ const SupportHome = ({
   hasConversation: boolean
   onMessages: () => void
   onSend: () => void
+  /** A help-menu topic was picked; null = "Something else". */
+  onTopic: (topic: HelpTopic | null) => void
   onClose: () => void
 }) => {
   const { data: faqs, isLoading, isError, refetch } = useFaqs()
+  const { data: menu } = useHelpMenu()
+  const topics = menu?.data ?? []
   const [search, setSearch] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
 
@@ -116,6 +124,26 @@ const SupportHome = ({
               onClick={onMessages}
             />
           </div>
+        )}
+
+        {/* Help menu: common issues in support's order, then our own "Something else". */}
+        {topics.length > 0 && (
+          <nav aria-label='Common issues' className='flex flex-col rounded-2xl bg-white p-2 shadow-sm'>
+            <p className='px-2 pt-1.5 pb-1 text-xs font-semibold text-neutral-10'>
+              What do you need help with?
+            </p>
+            {[...topics, null].map((topic) => (
+              <button
+                key={topic?.id ?? 'something-else'}
+                type='button'
+                onClick={() => onTopic(topic)}
+                className='flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left text-sm text-black hover:bg-hover'
+              >
+                {topic ? topic.title : 'Something else'}
+                <HugeiconsIcon icon={ArrowRight01Icon} size={16} className='shrink-0 text-black' />
+              </button>
+            ))}
+          </nav>
         )}
 
         {/* FAQs */}
