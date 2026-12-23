@@ -37,7 +37,8 @@ import ChartTooltip from './ChartTooltip'
 import ChartRangeTabs from './ChartRangeTabs'
 import ShareMarketButton from './ShareMarketButton'
 import { LiveBadge } from './LiveBits'
-import { CHANCE_TICKS, chanceEndLabels, chanceXAxis } from './chartEndLabels'
+import { chanceEndLabels, chanceXAxis } from './chartEndLabels'
+import { chanceScale, LINE_DASH } from '../../utils/chanceChart'
 
 const MAX_LINES = 4
 
@@ -144,14 +145,21 @@ const FeaturedMarketCard = ({
     rows.map((r) => ({ yes: r.outcome })),
     range,
     unit === 'percent',
+    // No history: say so; never a flat line at today's price.
+    false,
   )
 
   if (!lead) return null
 
-  // Chance charts get the Polymarket look (fixed 0–100%, stepped lines, end
-  // labels); price charts keep an auto-scaled axis around the price.
-  const chance = unit === 'percent' && data.length > 0
+  // Chance charts get the Polymarket look (stepped lines, end labels, a
+  // scale zoomed to the data within 0–100%); price charts keep an
+  // auto-scaled axis around the price.
+  const hasHistory = data.length > 1
+  const chance = unit === 'percent' && hasHistory
   const x = chance ? chanceXAxis(data) : null
+  const scale = chance
+    ? chanceScale(data.flatMap((row) => rows.map((_, i) => row[`s${i}`])))
+    : null
 
   const currentPrice =
     unit === 'usd' ? data[data.length - 1]?.s0 : undefined
@@ -335,9 +343,25 @@ const FeaturedMarketCard = ({
             ) : (
               <span />
             )}
-            <ChartRangeTabs value={range} onChange={setRange} />
+            <ChartRangeTabs value={range} onChange={setRange} showMonth={false} />
           </div>
           <div className='h-44 w-full md:h-52'>
+            {!hasHistory ? (
+              <div className='flex h-full flex-col items-center justify-center gap-1 rounded-lg bg-border/10 px-4 text-center'>
+                <p className='text-sm font-semibold text-black'>
+                  {charts.some((c) => c.isLoading)
+                    ? 'Loading price history…'
+                    : range === 'all'
+                      ? 'No price history yet'
+                      : 'No price changes in this period'}
+                </p>
+                {unit === 'percent' && !charts.some((c) => c.isLoading) && (
+                  <p className='text-xs text-neutral-10'>
+                    Now: {rows.map((r) => `${r.label} ${chanceLabel(r.outcome)}`).join(' · ')}
+                  </p>
+                )}
+              </div>
+            ) : (
             <ResponsiveContainer width='100%' height='100%'>
               <LineChart data={data} margin={{ top: 8, right: 0, left: 0, bottom: 0 }}>
                 <CartesianGrid
@@ -359,8 +383,8 @@ const FeaturedMarketCard = ({
                 />
                 <YAxis
                   orientation='right'
-                  domain={chance ? [0, 100] : chartDomain(unit)}
-                  ticks={chance ? CHANCE_TICKS : undefined}
+                  domain={scale ? [scale.lo, scale.hi] : chartDomain(unit)}
+                  ticks={scale?.ticks}
                   width={unit === 'usd' ? 64 : 40}
                   tickFormatter={(v) => formatChartTick(Number(v), unit)}
                   tick={{ fontSize: 11, fill: 'var(--color-neutral-10)' }}
@@ -399,6 +423,7 @@ const FeaturedMarketCard = ({
                     dataKey={`s${i}`}
                     name={multi ? r.label : (r.outcome.label ?? 'Chance')}
                     stroke={unit === 'usd' ? 'var(--color-warning)' : LINE_COLORS[i]}
+                    strokeDasharray={chance && multi ? LINE_DASH[i] : undefined}
                     strokeWidth={2}
                     dot={false}
                     activeDot={{ r: 4, strokeWidth: 0 }}
@@ -411,6 +436,7 @@ const FeaturedMarketCard = ({
                     data,
                     // h-44 / md:h-52, less the time axis and top margin.
                     plotHeight: 140,
+                    domain: scale ? [scale.lo, scale.hi] : undefined,
                     lines: rows.map((r, i) => ({
                       key: r.key,
                       name: multi ? r.label : (r.outcome.label ?? 'Chance'),
@@ -420,6 +446,7 @@ const FeaturedMarketCard = ({
                   })}
               </LineChart>
             </ResponsiveContainer>
+            )}
           </div>
         </div>
       </div>

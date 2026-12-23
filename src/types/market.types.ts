@@ -170,13 +170,19 @@ export interface MarketHistoryResponse {
   strike?: number | null
   candles: MarketCandle[]
   trades: MarketHistoryTick[]
+  /** Proposed (graph handoff, Dec 2026): when the series last got a real observation. */
+  lastUpdatedAt?: string | null
+  /** Proposed: the feed has stopped updating; the chart says so. */
+  stale?: boolean
+  /** Proposed: earliest stored observation, so the chart can say where history starts. */
+  historyStartsAt?: string | null
 }
 
 /** Candle granularities the history endpoint accepts. */
 export type ChartInterval = '1m' | '5m' | '15m' | '1h' | '6h' | '1d'
 /** Chart time range shown as tabs. "live" is the most recent 1-minute ticks;
- *  the rest are look-back windows (last hour, 6 hours, day, week). */
-export type ChartMode = 'live' | '1h' | '6h' | '1d' | '1w' | 'all'
+ *  the rest are look-back windows (last hour, 6 hours, day, week, month). */
+export type ChartMode = 'live' | '1h' | '6h' | '1d' | '1w' | '1m' | 'all'
 
 /** How chart values should be read: a % chance, or an asset price in USD. */
 export type ChartUnit = 'percent' | 'usd'
@@ -193,6 +199,11 @@ export interface MarketChart {
   unit: ChartUnit
   /** Price-to-beat for up/down price markets, in `unit`. */
   strike: number | null
+  /** Where the history comes from, as the API names it (e.g. Polymarket candles, SantiBet trades). */
+  source?: string
+  stale?: boolean
+  lastUpdatedAt?: string | null
+  historyStartsAt?: string | null
 }
 
 // ── Normalized UI shapes (what components render) ─────────────────────

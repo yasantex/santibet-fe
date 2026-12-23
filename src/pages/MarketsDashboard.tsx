@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowRight01Icon, FireIcon } from '@hugeicons/core-free-icons'
@@ -6,6 +6,7 @@ import { Link } from 'react-router'
 import FeaturedCarousel from '../components/markets/FeaturedCarousel'
 import MarketCard from '../components/markets/MarketCard'
 import LiveEventCard from '../components/markets/LiveEventCard'
+import UpcomingSports from '../components/markets/UpcomingSports'
 import { LiveBadge } from '../components/markets/LiveBits'
 import { MarketCardSkeleton } from '../components/globals/ReusedText'
 import FilterComponent, {
@@ -234,6 +235,10 @@ const MarketsDashboard = () => {
   const liveEventIds = useMemo(
     () => new Set(allLiveEvents.map((e) => e.id)),
     [allLiveEvents],
+  )
+  const upcomingSportOf = useCallback(
+    (e: UiEvent) => sportOf(e, sportSubs),
+    [sportSubs],
   )
 
   const closingSoon = useMemo<UiMarket[]>(() => {
@@ -486,6 +491,13 @@ const MarketsDashboard = () => {
           ))}
         </section>
       )}
+
+      <UpcomingSports
+        liveEventIds={liveEventIds}
+        sportOf={upcomingSportOf}
+        onSelectMarket={goToMarket}
+        onSelectOutcome={goToTrade}
+      />
 
       {closingSoon.length > 0 && (
         <section className='flex flex-col gap-3'>

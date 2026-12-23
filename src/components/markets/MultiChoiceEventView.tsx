@@ -351,7 +351,14 @@ const MultiChoiceEventView = ({
           predictionKind={predictionKind}
         />
 
-        <EventOutcomesChart markets={markets} labels={labels} />
+        <EventOutcomesChart
+          markets={markets}
+          labels={labels}
+          choices={matchChoices}
+          teams={event.teams}
+          live={!!event.live}
+          book={activeBook}
+        />
 
         <div className='flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border/60 pb-3 text-sm text-neutral-10'>
           <span className='flex items-center gap-1.5 font-semibold text-black'>

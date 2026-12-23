@@ -27,6 +27,9 @@ import type {
 } from '../../types/supportChat.types'
 import { useSupport } from '../../support/supportContext'
 import SupportHome from './SupportHome'
+import HelpTopicView from './HelpTopicView'
+import { useHelpMenu } from '../../data_layer/supportHelp'
+import type { HelpTopic } from '../../types/supportHelp.types'
 
 const MAX_CHARS = 4000
 
@@ -94,9 +97,16 @@ const ChatPanel = ({
 }: Props) => {
   const { user } = useAppSelector((state) => state.user)
   const authNavigate = useAuthNavigate()
-  const [view, setView] = useState<'home' | 'thread' | 'history'>(
+  const [view, setView] = useState<'home' | 'topic' | 'thread' | 'history'>(
     startOnHome ? 'home' : 'thread',
   )
+  /** The help-menu topic on screen; null = "Something else". */
+  const [topic, setTopic] = useState<HelpTopic | null>(null)
+  const { data: helpMenu } = useHelpMenu()
+  const signIn = () => {
+    onClose()
+    authNavigate('/signin')
+  }
   const backToHome = startOnHome ? () => setView('home') : undefined
   const { unreadCount } = useSupport()
 
@@ -123,7 +133,26 @@ const ChatPanel = ({
           hasConversation={!!conversationId}
           onMessages={() => setView('history')}
           onSend={() => setView('thread')}
+          onTopic={(picked) => {
+            setTopic(picked)
+            setView('topic')
+          }}
           onClose={onClose}
+        />
+      ) : view === 'topic' ? (
+        // Before the sign-in gate: the written answers are for everyone.
+        <HelpTopicView
+          key={topic?.id ?? 'something-else'}
+          topic={topic}
+          replyTimeNote={helpMenu?.replyTimeNote ?? ''}
+          userId={user?.id ?? null}
+          onBack={() => setView('home')}
+          onClose={onClose}
+          onSignIn={signIn}
+          onStarted={(conversation) => {
+            onConversationChange(conversation.id)
+            setView('thread')
+          }}
         />
       ) : !user ? (
         <>
@@ -142,10 +171,7 @@ const ChatPanel = ({
             </p>
             <button
               type='button'
-              onClick={() => {
-                onClose()
-                authNavigate('/signin')
-              }}
+              onClick={signIn}
               className='w-full cursor-pointer rounded-full bg-black py-3 text-sm font-semibold text-white'
             >
               Sign in
