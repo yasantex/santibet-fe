@@ -12,8 +12,9 @@ export type ChartRow = Record<string, number>
 /**
  * Put each outcome's series on one timeline, keyed s0..sN for the chart lines
  * (a series holds its last value until its next point). With no history yet,
- * falls back to a flat line at each outcome's current chance — true to the
- * market's present state, no fabricated movement.
+ * falls back to a flat line at each outcome's current chance, unless
+ * `flatFallback` is off: then there is nothing to draw (the match chart says
+ * so rather than invent a past).
  */
 export const mergeSeries = (
   series: ChartPoint[][],
@@ -21,6 +22,7 @@ export const mergeSeries = (
   range: ChartMode,
   /** Chance charts only: finish each line at the outcome's current chance. */
   endAtCurrent = false,
+  flatFallback = true,
 ): ChartRow[] => {
   const times = [...new Set(series.flatMap((s) => s.map((p) => p.t)))].sort(
     (a, b) => a - b,
@@ -39,17 +41,20 @@ export const mergeSeries = (
     return row
   })
   const now = Date.now()
-  if (merged.length > 1) {
+  if (merged.length > 1 || (!flatFallback && merged.length > 0)) {
     if (!endAtCurrent) return merged
     // End every line at the price shown now, so the chart is never behind the
     // legend between history refreshes.
     const end: ChartRow = { t: Math.max(now, merged[merged.length - 1].t) }
     rows.forEach((m, i) => {
-      const v = m.yes?.percent ?? merged[merged.length - 1][`s${i}`]
-      if (v != null) end[`s${i}`] = v
+      // Only lines that have history get extended to now.
+      if (merged[merged.length - 1][`s${i}`] == null) return
+      const v = m.yes ? m.yes.price * 100 : merged[merged.length - 1][`s${i}`]
+      end[`s${i}`] = v
     })
     return [...merged, end]
   }
+  if (!flatFallback) return []
 
   const fallbackMs =
     CHART_RANGES[range].windowMs ??
