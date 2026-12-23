@@ -930,6 +930,9 @@ export const CHART_RANGES: Record<
   '6h': { interval: '5m', windowMs: 6 * HOUR_MS },
   '1d': { interval: '15m', windowMs: 24 * HOUR_MS },
   '1w': { interval: '1h', windowMs: 7 * 24 * HOUR_MS },
+  // Needs coarser candles (or a from/to range) from the API to reach a full
+  // month; until then the chart says where its history starts.
+  '1m': { interval: '1h', windowMs: 30 * 24 * HOUR_MS },
   // Everything the history endpoint returns (no clipping). At 1h candles that
   // is about the last 8 days, until the backend serves coarser candles.
   all: { interval: '1h', windowMs: null },
@@ -939,7 +942,7 @@ export const CHART_RANGES: Record<
 export const chartTimeLabel = (t: number, mode: ChartMode): string => {
   const d = new Date(t)
   if (Number.isNaN(d.getTime())) return ''
-  return mode === '1w' || mode === 'all'
+  return mode === '1w' || mode === '1m' || mode === 'all'
     ? d.toLocaleDateString([], { month: 'short', day: 'numeric' })
     : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
@@ -955,6 +958,8 @@ export const chartTooltipLabel = (t: number, withSeconds = false): string => {
     hour: '2-digit',
     minute: '2-digit',
     ...(withSeconds ? { second: '2-digit' } : {}),
+    // Say which clock: the API is UTC, players read their own time.
+    timeZoneName: 'short',
   })
 }
 
@@ -964,8 +969,9 @@ const toPoint = (t: number, value: number, mode: ChartMode): ChartPoint => ({
   value,
 })
 
-/** Probability (0..1) → percent with one decimal, so small moves still show. */
-const toPercentValue = (p: number) => Math.round((Number(p) || 0) * 1000) / 10
+/** Probability (0..1) → percent, unrounded: odds are worked out from it, and
+ *  labels round when they print. */
+const toPercentValue = (p: number) => (Number(p) || 0) * 100
 
 const tradesToPoints = (
   trades: MarketTrade[],
@@ -1057,7 +1063,16 @@ export const fetchMarketChart = async (
             -LIVE_WINDOW_POINTS,
           )
         : clipToWindow(candlePoints.length ? candlePoints : tradePoints, mode)
-    return { points, trades, unit, strike: h.strike ?? null }
+    return {
+      points,
+      trades,
+      unit,
+      strike: h.strike ?? null,
+      source: h.source,
+      stale: h.stale ?? false,
+      lastUpdatedAt: h.lastUpdatedAt ?? null,
+      historyStartsAt: h.historyStartsAt ?? null,
+    }
   }
 
   // Raw fallback feed: both live and interval views derive from trades.

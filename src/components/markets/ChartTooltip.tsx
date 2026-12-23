@@ -1,6 +1,7 @@
 import type { TooltipContentProps } from 'recharts'
 import { chartTooltipLabel } from '../../data_layer/markets'
 import { formatChartValue } from '../../utils/chartFormat'
+import { formatChance } from '../../utils/chanceChart'
 import type { ChartUnit } from '../../types/market.types'
 
 interface ChartTooltipProps extends TooltipContentProps {
@@ -13,6 +14,8 @@ interface ChartTooltipProps extends TooltipContentProps {
   unit?: ChartUnit
   /** Include seconds in the timestamp (Live view). */
   withSeconds?: boolean
+  /** Show chances as implied decimal odds (100 ÷ chance). */
+  odds?: boolean
 }
 
 /**
@@ -28,7 +31,9 @@ const ChartTooltip = ({
   baseValue,
   unit = 'percent',
   withSeconds = false,
+  odds = false,
 }: ChartTooltipProps) => {
+  const asOdds = odds && unit === 'percent'
   if (!active || !payload?.length) return null
   const point = payload[0]?.payload as { t?: number } | undefined
   const rows = payload.filter((p) => p.value != null)
@@ -60,12 +65,14 @@ const ChartTooltip = ({
               {single ? (seriesLabel ?? row.name) : row.name}
             </span>
           </span>
-          <span className='font-bold text-black'>
-            {formatChartValue(Number(row.value), unit)}
+          <span className='font-bold text-black tabular-nums'>
+            {asOdds
+              ? formatChance(Number(row.value), true)
+              : formatChartValue(Number(row.value), unit)}
           </span>
         </div>
       ))}
-      {delta != null && Number.isFinite(delta) && (
+      {delta != null && Number.isFinite(delta) && !asOdds && (
         <p
           className={`text-right font-semibold ${up ? 'text-success' : 'text-error'}`}
         >

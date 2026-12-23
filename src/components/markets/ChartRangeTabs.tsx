@@ -6,6 +6,7 @@ const CHART_PERIODS: { label: string; mode: ChartMode }[] = [
   { label: '6H', mode: '6h' },
   { label: '1D', mode: '1d' },
   { label: '1W', mode: '1w' },
+  { label: '1M', mode: '1m' },
   { label: 'ALL', mode: 'all' },
 ]
 
@@ -14,16 +15,21 @@ type ChartRangeTabsProps = {
   onChange: (mode: ChartMode) => void
   /** Hide the Live tab (e.g. on compact cards). */
   showLive?: boolean
+  /** Hide the 1M tab where space is tight. */
+  showMonth?: boolean
 }
 
-/** Pill tabs for picking a chart time range (Live / 1H / 6H / 1D / 1W / ALL). */
+/** Pill tabs for picking a chart time range (Live / 1H / 6H / 1D / 1W / 1M / ALL). */
 const ChartRangeTabs = ({
   value,
   onChange,
   showLive = true,
+  showMonth = true,
 }: ChartRangeTabsProps) => (
   <div className='flex items-center gap-1'>
-    {CHART_PERIODS.filter((p) => showLive || p.mode !== 'live').map((p) => (
+    {CHART_PERIODS.filter(
+      (p) => (showLive || p.mode !== 'live') && (showMonth || p.mode !== '1m'),
+    ).map((p) => (
       <button
         key={p.mode}
         type='button'

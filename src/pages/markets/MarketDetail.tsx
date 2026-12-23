@@ -24,6 +24,14 @@ import MatchCentre from '../../components/match-centre/MatchCentre'
 import ChartTooltip from '../../components/markets/ChartTooltip'
 import ChartRangeTabs from '../../components/markets/ChartRangeTabs'
 import { chartDomain, formatChartTick } from '../../utils/chartFormat'
+import {
+  chanceScale,
+  formatChance,
+  formatPts,
+  historySourceLabel,
+  localZoneName,
+  outcomeStats,
+} from '../../utils/chanceChart'
 import useFullEvent from '../../hooks/useFullEvent'
 import { useCountdown } from '../../hooks/useCountdown'
 import {
@@ -38,6 +46,7 @@ import {
 } from '../../utils/marketDisplay'
 import TeamLogo from '../../components/markets/TeamLogo'
 import {
+  CHART_RANGES,
   chartTimeLabel,
   useMarket,
   useMarketChart,
@@ -169,11 +178,15 @@ const MarketDetail = () => {
   // differ from the ephemeral id in the URL after a rollover) — waiting for it
   // avoids a throwaway 404 against the stale URL id.
   const marketId = market?.id
-  const { data: chart, refetch: refetchChart } = useMarketChart(
-    marketId,
-    selectedOutcome?.id,
-    chartMode,
-  )
+  const {
+    data: chart,
+    refetch: refetchChart,
+    isLoading: chartLoading,
+    isError: chartFailed,
+    dataUpdatedAt: chartUpdatedAt,
+  } = useMarketChart(marketId, selectedOutcome?.id, chartMode)
+  // Opening, high/low and 24h movement read the whole history.
+  const { data: fullHistory } = useMarketChart(marketId, selectedOutcome?.id, 'all')
   const basePoints = useMemo(() => chart?.points ?? [], [chart])
   const trades = chart?.trades
   const chartUnit = chart?.unit ?? 'percent'
@@ -228,6 +241,23 @@ const MarketDetail = () => {
     const cutoff = basePoints[basePoints.length - 1]?.t ?? 0
     return [...basePoints, ...liveTail.filter((p) => p.t > cutoff)]
   }, [basePoints, liveTail, chartMode])
+
+  // Chances: a scale zoomed to the data within 0–100%, stepped lines (prices
+  // change in steps), and figures worked out from real history only.
+  const chanceChart = chartUnit === 'percent'
+  const showOdds = chanceChart && oddsFormat === 'odds'
+  const yScale = chanceChart ? chanceScale(chartData.map((p) => p.value)) : null
+  const currentChance = selectedOutcome ? selectedOutcome.price * 100 : null
+  const stats = chanceChart
+    ? outcomeStats(fullHistory?.points ?? [], currentChance, chartUpdatedAt)
+    : null
+  const historySource = historySourceLabel(chart?.source)
+  const windowMs = CHART_RANGES[chartMode].windowMs
+  const firstPointAt = basePoints[0]?.t
+  const historyFrom =
+    firstPointAt != null && windowMs != null && firstPointAt > chartUpdatedAt - windowMs * 0.95
+      ? new Date(firstPointAt).toLocaleDateString([], { month: 'short', day: 'numeric' })
+      : null
 
   // Live odds via SSE (pushes each outcome's price as it moves); ticking
   // countdown for the close time.
@@ -574,7 +604,20 @@ const MarketDetail = () => {
               </div>
             </div>
             <div className='h-56 w-full'>
-              {chartData.length > 1 ? (
+              {chartLoading ? (
+                <div className='h-full w-full animate-pulse rounded-lg bg-border/20' aria-label='Loading price history' />
+              ) : chartFailed ? (
+                <div className='flex h-full flex-col items-center justify-center gap-2 text-sm text-neutral-10'>
+                  <p>We couldn’t load the price history.</p>
+                  <button
+                    type='button'
+                    onClick={() => void refetchChart()}
+                    className='cursor-pointer font-semibold text-black underline'
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : chartData.length > 1 ? (
                 <ResponsiveContainer width='100%' height='100%'>
                   <AreaChart data={chartData}>
                     <defs>
@@ -603,9 +646,16 @@ const MarketDetail = () => {
                       minTickGap={44}
                     />
                     <YAxis
-                      domain={chartDomain(chartUnit)}
+                      domain={yScale ? [yScale.lo, yScale.hi] : chartDomain(chartUnit)}
+                      ticks={yScale?.ticks}
                       width={chartUnit === 'usd' ? 64 : 44}
-                      tickFormatter={(v) => formatChartTick(Number(v), chartUnit)}
+                      tickFormatter={(v) =>
+                        showOdds
+                          ? Number(v) > 0
+                            ? (100 / Number(v)).toFixed(2)
+                            : ''
+                          : formatChartTick(Number(v), chartUnit)
+                      }
                       tick={{ fontSize: 11, fill: 'var(--color-neutral-10)' }}
                       tickLine={false}
                       axisLine={false}
@@ -618,8 +668,10 @@ const MarketDetail = () => {
                           baseValue={chartData[0]?.value}
                           unit={chartUnit}
                           withSeconds={chartMode === 'live'}
+                          odds={showOdds}
                         />
                       )}
+                      cursor={{ stroke: 'var(--color-neutral-10)', strokeWidth: 1, strokeDasharray: '3 3' }}
                     />
                     {chart?.strike != null && (
                       <ReferenceLine
@@ -635,7 +687,7 @@ const MarketDetail = () => {
                       />
                     )}
                     <Area
-                      type='monotone'
+                      type={chanceChart ? 'stepAfter' : 'monotone'}
                       dataKey='value'
                       stroke='var(--color-brand-green)'
                       strokeWidth={2}
@@ -646,11 +698,75 @@ const MarketDetail = () => {
                   </AreaChart>
                 </ResponsiveContainer>
               ) : (
-                <div className='flex h-full items-center justify-center text-sm text-neutral-10'>
-                  Not enough trade history to chart yet.
+                // No observations: say so and draw nothing, never a made-up line.
+                <div className='flex h-full flex-col items-center justify-center gap-2 text-center'>
+                  <p className='text-sm font-semibold text-black'>
+                    {chartMode === 'all' ? 'No price history yet' : 'No price changes recorded in this period'}
+                  </p>
+                  {chartMode !== 'all' && (
+                    <button
+                      type='button'
+                      onClick={() => pickChartMode('all')}
+                      className='cursor-pointer text-xs font-semibold text-black underline'
+                    >
+                      See all history
+                    </button>
+                  )}
                 </div>
               )}
             </div>
+
+            {/* Where the prices come from, which clock, and how far back history goes. */}
+            <div className='flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-neutral-10'>
+              {chart?.stale && (
+                <span className='font-semibold text-warning'>Prices may be out of date</span>
+              )}
+              {historySource && (
+                <span>
+                  {historySource}
+                  {/reference/i.test(historySource) &&
+                    activeBook !== 'prediction' &&
+                    ' · for reference, not the odds you bet at'}
+                </span>
+              )}
+              {historyFrom && <span>History from {historyFrom}</span>}
+              <span>Times in {localZoneName()}</span>
+            </div>
+            {showOdds && (
+              <p className='text-[11px] text-neutral-10'>
+                Implied odds on the chart (100 ÷ chance) are indicative only. Your bet slip shows the odds and payout you actually get.
+              </p>
+            )}
+
+            {/* Opening, high/low and 24h movement, from stored history only. */}
+            {chanceChart && (
+              <dl className='grid grid-cols-4 gap-2 text-xs'>
+                {[
+                  { label: 'Opening', value: stats ? formatChance(stats.open, false) : null },
+                  { label: 'High', value: stats ? formatChance(stats.high, false) : null },
+                  { label: 'Low', value: stats ? formatChance(stats.low, false) : null },
+                  {
+                    label: '24h',
+                    value: stats?.change24h != null ? formatPts(stats.change24h) : null,
+                    tone:
+                      stats?.change24h == null
+                        ? ''
+                        : stats.change24h > 0.05
+                          ? 'text-success'
+                          : stats.change24h < -0.05
+                            ? 'text-error'
+                            : '',
+                  },
+                ].map((s) => (
+                  <div key={s.label} className='flex flex-col gap-0.5 rounded-lg bg-white/60 px-2 py-1.5 dark:bg-black/10'>
+                    <dt className='text-neutral-10'>{s.label}</dt>
+                    <dd className={`font-semibold tabular-nums ${s.value ? s.tone || 'text-black' : 'text-neutral-10'}`}>
+                      {s.value ?? 'Unavailable'}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
 
             {/* Outcome quick buttons: one row for up to three, wrapping
                 rows beyond that so long labels stay readable. An event's
