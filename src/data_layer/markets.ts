@@ -27,6 +27,8 @@ import type {
   ChartInterval,
   ChartMode,
   ChartPoint,
+  EventHistoryResponse,
+  HistoryBook,
   LobbyCategory,
   LobbyEvent,
   LobbyEventListResponse,
@@ -166,6 +168,16 @@ const IN_PLAY_STATUSES: MarketStatus[] = ['open', 'paused']
 const isInPlay = (live: boolean | null | undefined, status: MarketStatus) =>
   !!live && IN_PLAY_STATUSES.includes(status)
 
+const numberOrNull = (v: string | number | null | undefined) => {
+  if (v == null || v === '') return null
+  const n = Number(v)
+  return Number.isFinite(n) ? n : null
+}
+const koboToNaira = (v: string | number | null | undefined) => {
+  const n = numberOrNull(v)
+  return n == null ? null : n / 100
+}
+
 export const normalizeLobbyMarket = (
   m: LobbyMarket,
   category = 'General',
@@ -178,7 +190,10 @@ export const normalizeLobbyMarket = (
     label: o.label,
     price: o.price,
     cents: toCents(o.price),
-    percent: toPercent(o.price),
+    percent:
+      typeof o.impliedPercent === 'number'
+        ? Math.round(o.impliedPercent)
+        : toPercent(o.price),
     ask: toQuotePrice(o.ask),
     bid: toQuotePrice(o.bid),
     stale: o.stale ?? false,
@@ -203,6 +218,17 @@ export const normalizeLobbyMarket = (
     openTime: m.openTime,
     closeTime: m.closeTime,
     volume: Number(m.volume) || 0,
+    // Kept apart (graph requirements): SantiBet's own matched volume, kobo
+    // → naira, and the partner market's volume in its own currency.
+    ...(m.matchedVolume !== undefined
+      ? {
+          matchedVolume: koboToNaira(m.matchedVolume),
+          matchedVolume24h: koboToNaira(m.matchedVolume24h),
+          externalVolume: numberOrNull(m.externalVolume),
+          externalVolumeCurrency: m.externalVolumeCurrency ?? null,
+          externalVolumeSource: m.externalVolumeSource ?? null,
+        }
+      : {}),
     liquidity: Number(m.liquidity) || 0,
     slug: m.slug,
     imageUrl: m.imageUrl ?? imageUrl,
@@ -777,6 +803,14 @@ export const useLobbyStream = (opts: {
     }
 
     es.addEventListener('odds', (e) => applyOdds((e as MessageEvent).data))
+    // Live reference prices for the charts (graph contract, 23 Dec 2026).
+    es.addEventListener('price', (e) => {
+      try {
+        appendLivePrice(qc, JSON.parse((e as MessageEvent).data))
+      } catch {
+        /* malformed message — the chart's refetch catches up */
+      }
+    })
     es.addEventListener('subscribed', (e) => {
       try {
         const data = JSON.parse((e as MessageEvent).data)
@@ -1011,24 +1045,101 @@ const clipToWindow = (
     : [...clipped, toPoint(now, carried.value, mode)]
 }
 
+/** Candle width when an older API doesn't echo `intervalSeconds`. */
+const INTERVAL_SECONDS: Record<ChartInterval, number> = {
+  '1m': 60,
+  '5m': 300,
+  '15m': 900,
+  '1h': 3600,
+  '6h': 21600,
+  '1d': 86400,
+}
+
 /**
- * Price/odds history for one outcome. On the lobby feed it uses the real
- * candle history (Polymarket candles for imported markets, internal trades for
- * native ones); on the raw fallback feed it derives points from recent trades.
- * Probability series are returned as percent (0..100); price series (e.g.
- * "Bitcoin Up or Down") as the asset price, with the strike when there is one.
+ * The series to plot from one history response (graph contract, 23 Dec
+ * 2026), in percent for probabilities:
+ * - each candle's close at the end of its candle (when it was last true),
+ *   after the first candle's open at its start;
+ * - then `current`, the latest observed price, so the line reaches now;
+ * - with no candles in the window but history from before it, the price
+ *   held all window (nothing traded): a line at `current` from the window's
+ *   start. Never anything before the first observation.
+ */
+const historyToPoints = (
+  h: Pick<
+    MarketHistoryResponse,
+    'candles' | 'current' | 'intervalSeconds' | 'from' | 'historyStartsAt'
+  >,
+  percent: boolean,
+  mode: ChartMode,
+): ChartPoint[] => {
+  const toValue = (v: number) => (percent ? toPercentValue(v) : v)
+  const width = (h.intervalSeconds ?? INTERVAL_SECONDS[CHART_RANGES[mode].interval]) * 1000
+  const candles = [...(h.candles ?? [])].sort(
+    (a, b) => new Date(a.at).getTime() - new Date(b.at).getTime(),
+  )
+  const currentAt = h.current ? new Date(h.current.at).getTime() : null
+  const cap = Math.max(Date.now(), currentAt ?? 0)
+  const points: ChartPoint[] = []
+  candles.forEach((c, i) => {
+    const start = new Date(c.at).getTime()
+    if (i === 0) points.push(toPoint(start, toValue(c.open), mode))
+    points.push(toPoint(Math.min(start + width, cap), toValue(c.close), mode))
+  })
+  if (h.current && currentAt != null) {
+    const value = toValue(h.current.price)
+    const last = points[points.length - 1]
+    if (!last) {
+      const from = h.from ? new Date(h.from).getTime() : null
+      const startedAt = h.historyStartsAt ? new Date(h.historyStartsAt).getTime() : null
+      if (from != null && startedAt != null && startedAt <= from && from < currentAt) {
+        points.push(toPoint(from, value, mode))
+      }
+      points.push(toPoint(currentAt, value, mode))
+    } else if (currentAt > last.t) {
+      points.push(toPoint(currentAt, value, mode))
+    }
+  }
+  return points
+}
+
+const percentStats = (stats: MarketHistoryResponse['stats']): MarketChart['stats'] =>
+  stats
+    ? {
+        open: stats.open == null ? null : toPercentValue(stats.open),
+        high: stats.high == null ? null : toPercentValue(stats.high),
+        low: stats.low == null ? null : toPercentValue(stats.low),
+        change24h: stats.change24h == null ? null : toPercentValue(stats.change24h),
+      }
+    : null
+
+/**
+ * Price/odds history for one outcome. On the lobby feed it uses the history
+ * endpoint (Polymarket's own history for imported markets, Exchange fills,
+ * House odds readings, or the coin price, one book per series); on the raw
+ * fallback feed it derives points from recent trades. Probability series are
+ * returned as percent (0..100); price series (e.g. "Bitcoin Up or Down") as
+ * the asset price, with the strike when there is one.
  */
 export const fetchMarketChart = async (
   id: string,
   outcomeId: string | undefined,
   mode: ChartMode,
+  book?: HistoryBook,
 ): Promise<MarketChart> => {
   const { interval } = CHART_RANGES[mode]
   const feed = await resolveFeed()
   if (feed === 'lobby') {
     const h = await get<MarketHistoryResponse>(
       `${LOBBY_BASE}/markets/${id}/history`,
-      { outcomeId, interval },
+      {
+        outcomeId,
+        // `range` picks the window and candle width on the server; `interval`
+        // keeps an older API working. Live reads the latest 1-minute ticks.
+        interval,
+        range: mode === 'live' ? undefined : mode,
+        book,
+      },
     )
     const unit = (h.unit ?? 'PROBABILITY').toUpperCase() === 'PROBABILITY'
       ? 'percent'
@@ -1044,6 +1155,25 @@ export const fetchMarketChart = async (
       combo: t.combo ?? false,
       ts: t.at,
     }))
+    const meta = {
+      trades,
+      unit,
+      strike: h.strike ?? null,
+      source: h.source,
+      book: h.book,
+      books: h.books ?? [],
+      available: h.available ?? true,
+      stale: h.stale ?? false,
+      lastUpdatedAt: h.lastUpdatedAt ?? null,
+      historyStartsAt: h.historyStartsAt ?? null,
+      stats: unit === 'percent' ? percentStats(h.stats) : null,
+    } as const
+    if (h.available === false) return { ...meta, points: [] }
+
+    // The server chose the window (graph contract): plot it as returned.
+    if (h.range) return { ...meta, points: historyToPoints(h, unit === 'percent', mode) }
+
+    // Older API: candles by interval, clipped here.
     const candlePoints = (h.candles ?? []).map((c) =>
       toPoint(
         new Date(c.at).getTime(),
@@ -1063,16 +1193,7 @@ export const fetchMarketChart = async (
             -LIVE_WINDOW_POINTS,
           )
         : clipToWindow(candlePoints.length ? candlePoints : tradePoints, mode)
-    return {
-      points,
-      trades,
-      unit,
-      strike: h.strike ?? null,
-      source: h.source,
-      stale: h.stale ?? false,
-      lastUpdatedAt: h.lastUpdatedAt ?? null,
-      historyStartsAt: h.historyStartsAt ?? null,
-    }
+    return { ...meta, points }
   }
 
   // Raw fallback feed: both live and interval views derive from trades.
@@ -1085,38 +1206,176 @@ export const fetchMarketChart = async (
     trades: raw,
     unit: 'percent',
     strike: null,
+    books: [],
+    available: true,
   }
 }
+
+// Look-back ranges refresh on this timer; the stream appends live reference
+// prices in between (see `useLobbyStream`). The server caches partner
+// history for 30 s.
+const CHART_REFRESH_MS = 30_000
 
 const chartQuery = (
   id: string | undefined,
   outcomeId: string | undefined,
   mode: ChartMode,
+  book?: HistoryBook,
 ) => ({
-  queryKey: ['market-chart', id, outcomeId, mode],
+  queryKey: ['market-chart', id, outcomeId, mode, book ?? null],
   enabled: !!id,
   retry: false,
   // Live refresh is driven by a component ticker (a plain timer that runs even
   // when the tab is unfocused); look-back ranges refresh on their own timer.
-  refetchInterval: mode === 'live' ? (false as const) : 30000,
-  queryFn: () => fetchMarketChart(id as string, outcomeId, mode),
+  refetchInterval: mode === 'live' ? (false as const) : CHART_REFRESH_MS,
+  queryFn: () => fetchMarketChart(id as string, outcomeId, mode, book),
 })
 
 export const useMarketChart = (
   id?: string,
   outcomeId?: string,
   mode: ChartMode = 'live',
-) => useQuery<MarketChart>(chartQuery(id, outcomeId, mode))
+  book?: HistoryBook,
+) => useQuery<MarketChart>(chartQuery(id, outcomeId, mode, book))
 
 /** Several outcome histories at once (multi-line charts). Shares the cache
  *  with `useMarketChart`. */
 export const useMarketCharts = (
   targets: { marketId: string; outcomeId?: string }[],
   mode: ChartMode,
+  book?: HistoryBook,
 ) =>
   useQueries({
-    queries: targets.map((t) => chartQuery(t.marketId, t.outcomeId, mode)),
+    queries: targets.map((t) => chartQuery(t.marketId, t.outcomeId, mode, book)),
   })
+
+/**
+ * Every outcome's history for an event in one call, on one grid
+ * (`GET /lobby/events/:id/history`), in `targets` order. Falls back to one
+ * call per outcome for Live, and when the API doesn't have the event call.
+ */
+export const fetchEventCharts = async (
+  eventId: string,
+  targets: { marketId: string; outcomeId?: string }[],
+  mode: ChartMode,
+  book?: HistoryBook,
+): Promise<MarketChart[]> => {
+  const perOutcome = () =>
+    Promise.all(targets.map((t) => fetchMarketChart(t.marketId, t.outcomeId, mode, book)))
+  if (mode === 'live' || (await resolveFeed()) !== 'lobby') return perOutcome()
+  let res: EventHistoryResponse
+  try {
+    res = await get<EventHistoryResponse>(
+      `${LOBBY_BASE}/events/${encodeURIComponent(eventId)}/history`,
+      { range: mode, book, outcomes: 'all' },
+    )
+  } catch (error) {
+    if (isAxiosError(error) && error.response?.status === 404) return perOutcome()
+    throw error
+  }
+  const percent = (res.unit ?? 'PROBABILITY').toUpperCase() === 'PROBABILITY'
+  return targets.map((t) => {
+    const s = res.series.find(
+      (x) => x.marketId === t.marketId && (!t.outcomeId || x.outcomeId === t.outcomeId),
+    )
+    const base = {
+      trades: [],
+      unit: percent ? ('percent' as const) : ('usd' as const),
+      strike: null,
+      source: s?.source ?? res.source,
+      book: res.book,
+      books: s?.books ?? [],
+    }
+    if (!s || s.available === false) return { ...base, points: [], available: false }
+    return {
+      ...base,
+      available: true,
+      stale: s.stale ?? false,
+      lastUpdatedAt: s.lastUpdatedAt ?? null,
+      historyStartsAt: s.historyStartsAt ?? null,
+      stats: percent ? percentStats(s.stats) : null,
+      points: historyToPoints(
+        { ...s, intervalSeconds: s.intervalSeconds ?? res.intervalSeconds, from: s.from ?? res.from },
+        percent,
+        mode,
+      ),
+    }
+  })
+}
+
+export const eventChartKey = (
+  eventId: string | undefined,
+  targets: { marketId: string; outcomeId?: string }[],
+  mode: ChartMode,
+  book?: HistoryBook,
+) => [
+  'event-chart',
+  eventId,
+  targets.map((t) => `${t.marketId}:${t.outcomeId ?? ''}`).join(','),
+  mode,
+  book ?? null,
+]
+
+export const useEventCharts = (
+  eventId: string | undefined,
+  targets: { marketId: string; outcomeId?: string }[],
+  mode: ChartMode,
+  book?: HistoryBook,
+) =>
+  useQuery<MarketChart[]>({
+    queryKey: eventChartKey(eventId, targets, mode, book),
+    enabled: !!eventId && targets.length > 0,
+    retry: false,
+    refetchInterval: mode === 'live' ? LIVE_EVENT_REFRESH_MS : CHART_REFRESH_MS,
+    queryFn: () => fetchEventCharts(eventId as string, targets, mode, book),
+  })
+
+// The multi-line chart has no live-tail ticker: Live refetches on a short timer.
+const LIVE_EVENT_REFRESH_MS = 10_000
+
+/**
+ * A live reference price from the stream (`price` event), appended to every
+ * cached chart of that outcome in the reference book. Dedupes on time, so a
+ * reconnect's snapshot (same `at`) adds nothing and order is kept.
+ */
+export const appendLivePrice = (
+  qc: ReturnType<typeof useQueryClient>,
+  tick: { marketId: string; outcomeId: string; book?: string; price: number; at: string },
+) => {
+  if (tick.book && tick.book !== 'reference') return
+  const t = new Date(tick.at).getTime()
+  if (!Number.isFinite(t) || typeof tick.price !== 'number') return
+  const append = (chart: MarketChart | undefined): MarketChart | undefined => {
+    if (!chart || chart.unit !== 'percent' || !chart.available) return chart
+    if (chart.book && chart.book !== 'reference') return chart
+    const last = chart.points[chart.points.length - 1]
+    // Only extend a line that exists: never start history from a tick.
+    if (!last || t <= last.t) return chart
+    return { ...chart, points: [...chart.points, { t, time: last.time, value: toPercentValue(tick.price) }] }
+  }
+  qc.setQueriesData<MarketChart>(
+    {
+      predicate: (q) =>
+        q.queryKey[0] === 'market-chart' &&
+        q.queryKey[1] === tick.marketId &&
+        q.queryKey[2] === tick.outcomeId &&
+        q.queryKey[3] !== 'live',
+    },
+    append,
+  )
+  // Event charts hold one series per target, in the key's order.
+  const target = `${tick.marketId}:${tick.outcomeId}`
+  for (const q of qc.getQueryCache().findAll({ queryKey: ['event-chart'] })) {
+    if (q.queryKey[3] === 'live') continue
+    const index = String(q.queryKey[2]).split(',').indexOf(target)
+    if (index < 0) continue
+    qc.setQueryData<MarketChart[]>(q.queryKey, (charts) => {
+      if (!charts?.[index]) return charts
+      const next = append(charts[index])
+      return next === charts[index] ? charts : charts.map((c, i) => (i === index ? next! : c))
+    })
+  }
+}
 
 
 // ── Search ────────────────────────────────────────────────────────────

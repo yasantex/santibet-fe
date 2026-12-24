@@ -23,6 +23,7 @@ import { LiveBadge, ScoreBoard } from '../../components/markets/LiveBits'
 import MatchCentre from '../../components/match-centre/MatchCentre'
 import ChartTooltip from '../../components/markets/ChartTooltip'
 import ChartRangeTabs from '../../components/markets/ChartRangeTabs'
+import VolumeFigures from '../../components/markets/VolumeFigures'
 import { chartDomain, formatChartTick } from '../../utils/chartFormat'
 import {
   chanceScale,
@@ -58,7 +59,7 @@ import {
 } from '../../utils/functions'
 import ShareMarketButton from '../../components/markets/ShareMarketButton'
 import { useSupport } from '../../support/supportContext'
-import type { ChartMode, ChartPoint, UiMarket, UiOutcome } from '../../types/market.types'
+import type { ChartMode, ChartPoint, HistoryBook, UiMarket, UiOutcome } from '../../types/market.types'
 import { useCategoryCrumbs } from '../../hooks/useCategoryCrumbs'
 import useMarketBooks from '../../hooks/useMarketBooks'
 import HouseOutcomesCard from '../../components/house/HouseOutcomesCard'
@@ -178,15 +179,18 @@ const MarketDetail = () => {
   // differ from the ephemeral id in the URL after a rollover) — waiting for it
   // avoids a throwaway 404 against the stale URL id.
   const marketId = market?.id
+  // Which pricing source the chart shows: the server's default (reference
+  // prices on imported markets) until the player picks another book.
+  const [historyBook, setHistoryBook] = useState<HistoryBook | undefined>(undefined)
   const {
     data: chart,
     refetch: refetchChart,
     isLoading: chartLoading,
     isError: chartFailed,
     dataUpdatedAt: chartUpdatedAt,
-  } = useMarketChart(marketId, selectedOutcome?.id, chartMode)
+  } = useMarketChart(marketId, selectedOutcome?.id, chartMode, historyBook)
   // Opening, high/low and 24h movement read the whole history.
-  const { data: fullHistory } = useMarketChart(marketId, selectedOutcome?.id, 'all')
+  const { data: fullHistory } = useMarketChart(marketId, selectedOutcome?.id, 'all', historyBook)
   const basePoints = useMemo(() => chart?.points ?? [], [chart])
   const trades = chart?.trades
   const chartUnit = chart?.unit ?? 'percent'
@@ -520,7 +524,7 @@ const MarketDetail = () => {
                   {MARKET_STATUS_LABELS[market.status] ?? market.status}
                 </span>
               )}
-              <span>Volume: {formatNairaCompact(market.volume)}</span>
+              <VolumeFigures markets={[market]} with24h />
               <span>Liquidity: {formatNairaCompact(market.liquidity)}</span>
               {market.live && countdown.display ? (
                 <span className='font-semibold text-error'>
@@ -598,7 +602,25 @@ const MarketDetail = () => {
                   {oddsFormat === 'odds' ? ' · odds' : ' · chance'}
                 </span>
               </div>
-              <div className='flex items-center gap-2'>
+              <div className='flex flex-wrap items-center gap-2'>
+                {/* Pricing source: one series at a time, never mixed. */}
+                {(chart?.books.length ?? 0) > 1 && (
+                  <div className='flex rounded-full bg-white/60 p-0.5 text-xs font-semibold dark:bg-black/10' role='group' aria-label='Prices from'>
+                    {chart!.books.map((b) => (
+                      <button
+                        key={b}
+                        type='button'
+                        aria-pressed={(chart?.book ?? historyBook) === b}
+                        onClick={() => setHistoryBook(b)}
+                        className={`cursor-pointer rounded-full px-3 py-1 whitespace-nowrap ${
+                          (chart?.book ?? historyBook) === b ? 'bg-black text-white' : 'text-neutral-10 hover:text-black'
+                        }`}
+                      >
+                        {b === 'exchange' ? 'Exchange' : b === 'house' ? 'House' : 'Reference'}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <ChartRangeTabs value={chartMode} onChange={pickChartMode} />
                 <OddsFormatMenu />
               </div>
@@ -701,7 +723,11 @@ const MarketDetail = () => {
                 // No observations: say so and draw nothing, never a made-up line.
                 <div className='flex h-full flex-col items-center justify-center gap-2 text-center'>
                   <p className='text-sm font-semibold text-black'>
-                    {chartMode === 'all' ? 'No price history yet' : 'No price changes recorded in this period'}
+                    {chart?.book === 'exchange'
+                      ? 'No matched trades on SantiBet Exchange yet'
+                      : chartMode === 'all'
+                        ? 'No price history yet'
+                        : 'No price changes recorded in this period'}
                   </p>
                   {chartMode !== 'all' && (
                     <button
@@ -726,7 +752,7 @@ const MarketDetail = () => {
                   {historySource}
                   {/reference/i.test(historySource) &&
                     activeBook !== 'prediction' &&
-                    ' · for reference, not the odds you bet at'}
+                    ' · not the odds you bet at'}
                 </span>
               )}
               {historyFrom && <span>History from {historyFrom}</span>}

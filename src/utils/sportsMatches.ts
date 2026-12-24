@@ -2,6 +2,7 @@ import { isChampionsLeagueWeek, leagueName, TOP_LEAGUES } from './footballLeague
 import { groupedChoices, YES_LABELS } from './marketDisplay'
 import { shortOutcomeLabel, teamsFromTitle } from './teamNames'
 import type { EventTeam, UiMarket, UiOutcome } from '../types/market.types'
+import { volumeText } from './volume'
 
 export type MatchColumn = 'moneyline' | 'spread' | 'total' | 'btts'
 
@@ -33,7 +34,8 @@ export type SportsMatch = {
   league: string
   kickoff: number
   live: boolean
-  volume: number
+  /** SantiBet and reference volume, e.g. "₦12K Vol. · $1.2M reference vol."; null when none. */
+  volume: string | null
   cells: Partial<Record<MatchColumn, MatchPick[]>>
   /** Picks for a match with no moneyline: its main market's outcomes. */
   fallback?: MatchPick[]
@@ -286,7 +288,7 @@ export const buildSportsMatches = (markets: UiMarket[]): SportsMatch[] => {
       league: leagueName(main),
       kickoff: kickoffOf(ms),
       live: ms.some((m) => m.live),
-      volume: ms.reduce((sum, m) => sum + (m.volume || 0), 0),
+      volume: volumeText(ms),
       cells,
       fallback,
       lead: ms.find((m) => cells.moneyline?.[0]?.market.id === m.id) ?? lead ?? main,
