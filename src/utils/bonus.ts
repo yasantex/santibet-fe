@@ -177,7 +177,8 @@ const MARKET_KIND_TEXT: Record<BonusMarketKind, string> = {
   AI: 'AI markets',
   CRYPTO_ROUNDS: 'crypto Up/Down rounds',
   SANTIBET: 'SantiBet markets',
-  POLYMARKET: 'Polymarket markets',
+  // Markets imported from a partner: named generically, never by platform.
+  POLYMARKET: 'global markets',
 }
 
 /** "sports, AI markets and crypto Up/Down rounds". */

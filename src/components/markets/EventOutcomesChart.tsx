@@ -15,7 +15,8 @@ import {
   CHART_RANGES,
   chartTimeLabel,
   chartTooltipLabel,
-  useMarketCharts,
+  useEventCharts,
+  useLobbyStream,
 } from '../../data_layer/markets'
 import { LINE_COLORS, mergeSeries } from '../../utils/eventChart'
 import {
@@ -32,13 +33,16 @@ import {
 import { useOddsFormat } from '../../hooks/useOddsFormat'
 import ModalComponent from '../globals/ModalComponent'
 import type { BookMode } from '../exchange/BookModeCards'
-import type { ChartMode, EventTeam, UiMarket } from '../../types/market.types'
+import type { ChartMode, EventTeam, HistoryBook, UiMarket } from '../../types/market.types'
 
 const MAX_LINES = 4
 const TOP = 14
 const X_AXIS_H = 24
 const AXIS_W = 38
 const X_TICKS = 4
+/** Height of a full end label (14px name + 24px chance) and the space between labels. */
+const LABEL_FULL_H = 38
+const LABEL_GAP = 4
 
 const RANGES: { label: string; mode: ChartMode }[] = [
   { label: 'Live', mode: 'live' },
@@ -154,28 +158,60 @@ const EventOutcomesChart = ({
   }, [choices, markets, labels, teams])
 
   const targets = rows.map((r) => ({ marketId: r.market.id, outcomeId: r.market.yes?.id }))
-  const charts = useMarketCharts(targets, activeRange)
+  // Which pricing source to show: the server's default (reference prices on
+  // imported markets) until the player picks another of the market's books.
+  const [historyBook, setHistoryBook] = useState<HistoryBook | undefined>(undefined)
+  const eventId = rows[0]?.market.eventId || undefined
+  // Every outcome on one grid, in one call.
+  const rangeQuery = useEventCharts(eventId, targets, activeRange, historyBook)
   // Opening, high/low and 24h movement read the whole history.
-  const allCharts = useMarketCharts(targets, 'all')
+  const allQuery = useEventCharts(eventId, targets, 'all', historyBook)
+  // Live reference prices extend the lines between refetches.
+  useLobbyStream({ marketIds: targets.map((t) => t.marketId), enabled: targets.length > 0 })
 
-  const series = charts.map((c) => c.data?.points ?? [])
+  const charts = rangeQuery.data ?? []
+  const allCharts = allQuery.data ?? []
+  const series = rows.map((_, i) => charts[i]?.points ?? [])
   const data = mergeSeries(series, rows.map((r) => r.market), activeRange, true, false)
-  const loading = charts.some((c) => c.isLoading)
-  const failed = charts.length > 0 && charts.every((c) => c.isError)
-  const stale = charts.some((c) => c.data?.stale)
-  const source = historySourceLabel(charts.find((c) => c.data?.source)?.data?.source)
+  const loading = rangeQuery.isLoading
+  const failed = rangeQuery.isError
+  const stale = charts.some((c) => c?.stale)
+  const lead = charts.find((c) => c?.source)
+  const source = historySourceLabel(lead?.source)
   const isReference = !!source && /reference/i.test(source)
+  const shownBook = lead?.book ?? historyBook
+  const books = charts.find((c) => c?.books.length)?.books ?? []
+  const bookLabel = (b: HistoryBook) =>
+    b === 'exchange' ? 'Exchange' : b === 'house' ? 'House' : 'Reference'
 
   const visible = rows.map((r, i) => ({ r, i })).filter(({ r }) => !hidden.has(r.market.id))
   const scale = chanceScale(data.flatMap((row) => visible.map(({ i }) => row[`s${i}`])))
 
-  const now = Math.max(0, ...charts.map((c) => c.dataUpdatedAt))
-  const stats = rows.map((r, i) =>
-    outcomeStats(allCharts[i]?.data?.points ?? [], r.current, now),
-  )
+  const now = rangeQuery.dataUpdatedAt
+  // The server's figures when it sends them (whole life); otherwise worked
+  // out here from the same history. Never made up: null means unavailable.
+  const stats = rows.map((r, i) => {
+    const chart = allCharts[i]
+    const local = outcomeStats(chart?.points ?? [], r.current, now)
+    const server = chart?.stats
+    if (server?.open == null || server.high == null || server.low == null) return local
+    return {
+      open: server.open,
+      openAt: chart?.historyStartsAt ? Date.parse(chart.historyStartsAt) : (local?.openAt ?? NaN),
+      high: server.high,
+      low: server.low,
+      change24h: server.change24h,
+    }
+  })
 
-  // Where history starts, when it doesn't reach back the whole range.
-  const firstT = Math.min(...series.filter((s) => s.length).map((s) => s[0].t))
+  // Where history starts, when it doesn't reach back the whole range: the
+  // server's first observation, else the first point we have.
+  const starts = charts
+    .map((c) => (c?.historyStartsAt ? Date.parse(c.historyStartsAt) : NaN))
+    .filter(Number.isFinite)
+  const firstT = starts.length
+    ? Math.min(...starts)
+    : Math.min(...series.filter((s) => s.length).map((s) => s[0].t))
   const windowMs = CHART_RANGES[activeRange].windowMs
   const shortHistory =
     Number.isFinite(firstT) && windowMs != null && firstT > now - windowMs * 0.95
@@ -199,11 +235,13 @@ const EventOutcomesChart = ({
   const ends = visible
     .map(({ r, i }) => ({ r, i, v: last?.[`s${i}`] }))
     .filter((e): e is { r: Row; i: number; v: number } => e.v != null)
-  const compact = ends.length * 38 > plotH + 16
-  const labelH = compact ? 20 : 36
+  // Full labels stack the name (14px line) over the chance (24px line); when
+  // they can't all fit, each goes on one 20px line.
+  const compact = ends.length * (LABEL_FULL_H + LABEL_GAP) > plotH + 16
+  const labelH = compact ? 20 : LABEL_FULL_H
   const labelYs = spreadLabels(
     ends.map((e) => yPx(e.v)),
-    labelH + 2,
+    labelH + LABEL_GAP,
     labelH / 2,
     height - X_AXIS_H + 6 - labelH / 2,
   )
@@ -264,7 +302,7 @@ const EventOutcomesChart = ({
             <p>We couldn’t load the price history.</p>
             <button
               type='button'
-              onClick={() => charts.forEach((c) => void c.refetch())}
+              onClick={() => void rangeQuery.refetch()}
               className='cursor-pointer font-semibold text-black underline'
             >
               Try again
@@ -274,7 +312,11 @@ const EventOutcomesChart = ({
           // No observations in this period: say so, with today's chances, and draw nothing.
           <div className='flex h-full flex-col items-center justify-center gap-2 rounded-lg bg-card px-6 text-center'>
             <p className='text-sm font-semibold text-black'>
-              {activeRange === 'all' ? 'No price history yet' : 'No price changes recorded in this period'}
+              {shownBook === 'exchange'
+                ? 'No matched trades on SantiBet Exchange yet'
+                : activeRange === 'all'
+                  ? 'No price history yet'
+                  : 'No price changes recorded in this period'}
             </p>
             <p className='text-xs text-neutral-10'>
               Now: {rows.map((r) => `${r.name} ${r.current != null ? formatChance(r.current, odds) : '—'}`).join(' · ')}
@@ -364,14 +406,20 @@ const EventOutcomesChart = ({
                 title={e.r.fullName}
                 onClick={() => setFocus((f) => (f === e.r.market.id ? null : e.r.market.id))}
                 className={classNames(
-                  'absolute flex cursor-pointer text-left leading-none transition-opacity',
-                  compact ? 'items-baseline gap-1.5' : 'flex-col gap-0.5',
+                  'absolute flex cursor-pointer text-left transition-opacity',
+                  compact ? 'items-baseline gap-1.5' : 'flex-col',
                   focus && focus !== e.r.market.id && 'opacity-30',
                 )}
                 style={{ left: plotW + 12, top: labelYs[k] - labelH / 2, width: gutter - 14, height: labelH, color: e.r.color }}
               >
-                <span className='truncate text-[11px] font-medium'>{e.r.name}</span>
-                <span className={classNames('font-bold tabular-nums', compact ? 'text-sm' : 'text-xl')}>
+                {/* Real line heights: `truncate` clips anything outside the line box. */}
+                <span className='min-w-0 truncate text-[11px] leading-[14px] font-medium'>{e.r.name}</span>
+                <span
+                  className={classNames(
+                    'shrink-0 font-bold tabular-nums',
+                    compact ? 'text-sm leading-5' : 'text-xl leading-6',
+                  )}
+                >
                   {formatChance(e.v, odds)}
                 </span>
               </button>
@@ -404,7 +452,7 @@ const EventOutcomesChart = ({
         {source && (
           <span>
             {source}
-            {isReference && book && book !== 'prediction' && ' · for reference, not the odds you bet at'}
+            {isReference && book && book !== 'prediction' && ' · not the odds you bet at'}
           </span>
         )}
         {shortHistory && historyFrom && <span>History from {historyFrom}</span>}
@@ -413,7 +461,26 @@ const EventOutcomesChart = ({
 
       {/* Controls: % / odds, expand, ranges. */}
       <div className='flex flex-wrap items-center justify-between gap-2'>
-        <div className='flex items-center gap-2'>
+        <div className='flex flex-wrap items-center gap-2'>
+          {/* Pricing source: one series at a time, never mixed. */}
+          {books.length > 1 && (
+            <div className='flex rounded-full bg-card p-0.5 text-xs font-semibold' role='group' aria-label='Prices from'>
+              {books.map((b) => (
+                <button
+                  key={b}
+                  type='button'
+                  aria-pressed={shownBook === b}
+                  onClick={() => setHistoryBook(b)}
+                  className={classNames(
+                    'cursor-pointer rounded-full px-3 py-1 whitespace-nowrap',
+                    shownBook === b ? 'bg-black text-white' : 'text-neutral-10 hover:text-black',
+                  )}
+                >
+                  {bookLabel(b)}
+                </button>
+              ))}
+            </div>
+          )}
           <div className='flex rounded-full bg-card p-0.5 text-xs font-semibold' role='group' aria-label='Show as'>
             {[
               { v: false, label: '%' },

@@ -216,7 +216,12 @@ export function formatDate(
 export const toCents = (price: number): number =>
   Math.round((Number(price) || 0) * 100)
 
-export const toPercent = (price: number): number => toCents(price)
+/**
+ * Whole percent for display. Rounds via one decimal first, so a price of
+ * 0.285 shows 29% (as on Polymarket), not 28% (0.285 × 100 is 28.4999…).
+ */
+export const toPercent = (price: number): number =>
+  Math.round(Math.round((Number(price) || 0) * 1000) / 10)
 
 /**
  * Share price in Naira (out of ₦100), e.g. price 0.63 -> "₦63".

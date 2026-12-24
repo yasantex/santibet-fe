@@ -27,7 +27,7 @@ import {
   MARKET_STATUS_LABELS,
   matchResultChoices,
 } from '../../utils/marketDisplay'
-import { formatNairaCompact } from '../../utils/functions'
+import VolumeFigures from './VolumeFigures'
 import type { UiEvent, UiMarket, UiOutcome } from '../../types/market.types'
 
 const formatEndDate = (iso?: string) => {
@@ -89,8 +89,8 @@ const ChoiceRow = ({
     >
       <div className='flex min-w-0 flex-col gap-0.5'>
         <span className='truncate text-base font-semibold text-black'>{label}</span>
-        <span className='text-xs text-neutral-10'>
-          {formatNairaCompact(market.volume)} Vol.
+        <span className='flex flex-wrap gap-x-2 text-xs text-neutral-10'>
+          <VolumeFigures markets={[market]} />
         </span>
       </div>
 
@@ -256,7 +256,6 @@ const MultiChoiceEventView = ({
     (r) => r.marketId === selectedMarket?.id,
   )
 
-  const volume = (matchChoices ? allMarkets : event.markets).reduce((sum, m) => sum + (m.volume || 0), 0)
   const endDate = formatEndDate(event.closeTime || markets[0]?.closeTime)
 
   // Sports picks can go on the bet slip as a combo leg instead of a single
@@ -361,9 +360,9 @@ const MultiChoiceEventView = ({
         />
 
         <div className='flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border/60 pb-3 text-sm text-neutral-10'>
-          <span className='flex items-center gap-1.5 font-semibold text-black'>
+          <span className='flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold text-black'>
             <HugeiconsIcon icon={ChartLineData02Icon} size={16} />
-            {formatNairaCompact(volume)} Vol.
+            <VolumeFigures markets={matchChoices ? allMarkets : event.markets} with24h />
           </span>
           {endDate && (
             <span className='flex items-center gap-1.5'>

@@ -527,7 +527,8 @@ export const chanceLabel = (
 ) => {
   const price = outcome?.price ?? 0
   if (format === 'odds') return formatOdds(outcomeOdds(outcome))
-  const pct = price * 100
+  // Via one decimal, so 0.285 reads 29% as on Polymarket (0.285 × 100 is 28.4999…).
+  const pct = Math.round(price * 1000) / 10
   return pct > 0 && pct < 1 ? '<1%' : `${Math.round(pct)}%`
 }
 

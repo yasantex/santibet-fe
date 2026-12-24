@@ -25,8 +25,8 @@ import { useFavorites } from '../hooks/useFavorites'
 import { marketHref, marketSport } from '../utils/marketDisplay'
 import { orderedTopLeagues, topLeagueOf } from '../utils/footballLeagues'
 import type { UiEvent, UiMarket, UiOutcome } from '../types/market.types'
-import { formatNairaCompact } from '../utils/functions'
 import { pickHotTopics } from '../utils/topicRelevance'
+import { volumeText } from '../utils/volume'
 import BetTypeTabs from '../components/bets/BetTypeTabs'
 import useLobbyBetTab from '../hooks/useLobbyBetTab'
 import { eventsForBetTab } from '../utils/betKind'
@@ -339,7 +339,7 @@ const MarketsDashboard = () => {
         .slice(0, HOT_PICKS_COUNT)
         .map((e) => ({
           event: e,
-          volume: e.markets.reduce((sum, m) => sum + m.volume, 0),
+          volume: volumeText(e.markets),
         })),
     [home],
   )
@@ -405,9 +405,11 @@ const MarketsDashboard = () => {
                     <span className='min-w-0 flex-1 truncate text-sm font-medium text-black'>
                       {event.title}
                     </span>
-                    <span className='shrink-0 text-sm text-neutral-10 tabular-nums'>
-                      {formatNairaCompact(volume)} Vol.
-                    </span>
+                    {volume && (
+                      <span className='shrink-0 text-sm text-neutral-10 tabular-nums'>
+                        {volume}
+                      </span>
+                    )}
                     <HugeiconsIcon
                       icon={FireIcon}
                       size={16}

@@ -13,7 +13,6 @@ import {
   TONE_STYLES,
 } from '../../utils/marketDisplay'
 import TeamLogo from './TeamLogo'
-import { formatNairaCompact } from '../../utils/functions'
 import {
   buildSportsMatches,
   championsLeagueWeek,
@@ -162,9 +161,9 @@ const MatchRow = ({
           )}
         </span>
       )}
-      {match.volume > 0 && (
+      {match.volume && (
         <span className='shrink-0 whitespace-nowrap'>
-          {formatNairaCompact(match.volume)} Vol
+          {match.volume}
         </span>
       )}
       <AllLinesButton match={match} />
@@ -258,9 +257,9 @@ const MatchCard = ({ match, onPick }: { match: SportsMatch; onPick: Handler }) =
             <span className='min-w-0 truncate'>{match.league}</span>
           )}
         </div>
-        {match.volume > 0 && (
+        {match.volume && (
           <span className='shrink-0 whitespace-nowrap'>
-            {formatNairaCompact(match.volume)} Vol.
+            {match.volume}
           </span>
         )}
       </div>
