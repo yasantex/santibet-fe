@@ -7,7 +7,6 @@ import {
   outcomeTone,
   TONE_STYLES,
 } from '../../utils/marketDisplay'
-import { formatNairaCompact } from '../../utils/functions'
 import {
   buildGameLines,
   type GameLine,
@@ -178,8 +177,12 @@ const GroupRow = ({
         <div className='flex min-w-0 flex-col gap-0.5'>
           <h3 className='text-base font-semibold text-black'>{group.label}</h3>
           <span className='text-xs text-neutral-10'>
-            {formatNairaCompact(group.volume)} Vol.
-            {status !== 'open' && ` · ${MARKET_STATUS_LABELS[status] ?? status}`}
+            {[
+              group.volume,
+              status !== 'open' ? (MARKET_STATUS_LABELS[status] ?? status) : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </span>
         </div>
         <div

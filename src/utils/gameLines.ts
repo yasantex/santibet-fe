@@ -16,6 +16,7 @@ import {
   type MatchPick,
 } from './sportsMatches'
 import type { UiEvent, UiMarket } from '../types/market.types'
+import { volumeText } from './volume'
 
 /** One spread or total ("1.5"), or a group's only set of picks. */
 export type GameLine = {
@@ -29,7 +30,8 @@ export type GameLine = {
 export type GameLineGroup = {
   key: string
   label: string
-  volume: number
+  /** SantiBet and reference volume, e.g. "₦12K Vol. · $1.2M reference vol."; null when none. */
+  volume: string | null
   lines: GameLine[]
   /** The line shown until the player moves along the strip. */
   mainId: string
@@ -37,8 +39,7 @@ export type GameLineGroup = {
   toned: boolean
 }
 
-const volumeOf = (markets: UiMarket[]) =>
-  markets.reduce((sum, m) => sum + (m.volume || 0), 0)
+const volumeOf = (markets: UiMarket[]) => volumeText(markets)
 
 const lineGroup = (
   key: string,

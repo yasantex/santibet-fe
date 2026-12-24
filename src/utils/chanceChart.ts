@@ -99,7 +99,9 @@ export const formatChance = (v: number, odds: boolean, decimals = 0) => {
   if (!Number.isFinite(v)) return '—'
   if (odds) return v > 0 ? (100 / v).toFixed(2) : '—'
   if (v > 0 && v < 1) return '<1%'
-  return `${v.toFixed(decimals)}%`
+  // Through one decimal first: 28.4999… (0.285 × 100) reads 29%, as on Polymarket.
+  const r = Math.round(v * 10) / 10
+  return `${decimals ? r.toFixed(decimals) : Math.round(r)}%`
 }
 
 const CLUB_AFFIXES = /\b(FC|AFC|CF|SC|FK|SK|AC|CD|SV|SSC|AS)\b\.?/g
@@ -112,8 +114,10 @@ const CLUB_AFFIXES = /\b(FC|AFC|CF|SC|FK|SK|AC|CD|SV|SSC|AS)\b\.?/g
 export const chartOutcomeName = (label: string, teams?: EventTeam[] | null) => {
   if (/^draw\b/i.test(label)) return 'Draw'
   const team = findTeam(teams, label)
-  // 3-letter codes ("AST") read worse than the name.
-  if (team?.shortName && team.shortName.trim().length > 3) return team.shortName.trim()
+  // A real short name ("Villa"), not a code: the API puts the code in both
+  // fields when it has no alias; older APIs send a 3-letter code.
+  const short = team?.shortName?.trim()
+  if (short && short !== team?.abbreviation?.trim() && short.length > 3) return short
   const name = label.replace(/\s*\(.*\)\s*$/, '') || label
   return name.replace(CLUB_AFFIXES, '').replace(/\s+/g, ' ').trim() || name
 }
@@ -122,8 +126,9 @@ export const chartOutcomeName = (label: string, teams?: EventTeam[] | null) => {
 export const historySourceLabel = (source?: string) => {
   const s = (source ?? '').toLowerCase()
   if (!s) return null
-  if (s.includes('polymarket')) return 'Polymarket reference prices'
-  if (s.includes('kalshi')) return 'Kalshi reference prices'
+  if (s === 'spot') return 'Coin spot price'
+  // External feeds are labelled as reference prices, without naming the platform.
+  if (s.includes('polymarket') || s.includes('kalshi')) return 'Reference prices'
   if (s.includes('exchange')) return 'SantiBet Exchange prices'
   if (s.includes('house')) return 'SantiBet House odds'
   if (s.includes('internal') || s.includes('santibet') || s.includes('trade')) return 'SantiBet trades'

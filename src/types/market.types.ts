@@ -170,12 +170,59 @@ export interface MarketHistoryResponse {
   strike?: number | null
   candles: MarketCandle[]
   trades: MarketHistoryTick[]
-  /** Proposed (graph handoff, Dec 2026): when the series last got a real observation. */
-  lastUpdatedAt?: string | null
-  /** Proposed: the feed has stopped updating; the chart says so. */
-  stale?: boolean
-  /** Proposed: earliest stored observation, so the chart can say where history starts. */
+  // Below: the graph contract (backend response, 23 Dec 2026). Optional, so
+  // the chart still works against an API that predates it.
+  outcomeId?: string
+  /** How the market came to us (IMPORTED, NATIVE…): the old `source` value. */
+  marketSource?: string
+  book?: HistoryBook
+  /** The books this market has a series in. */
+  books?: HistoryBook[]
+  range?: string | null
+  /** Width of each candle. */
+  intervalSeconds?: number
+  from?: string
+  to?: string
+  /** This market has a series in this book. */
+  available?: boolean
+  /** Earliest observation for this outcome and book, whatever the range. */
   historyStartsAt?: string | null
+  /** Latest real observation (live tick, sync, feed confirmation or fill). */
+  lastUpdatedAt?: string | null
+  stale?: boolean
+  staleAfterSeconds?: number | null
+  /** Feed outages; always empty for now. */
+  gaps?: { from: string; to: string }[]
+  /** Latest observed price (0..1): append it so the line reaches now. */
+  current?: { price: number; at: string } | null
+  /** Probabilities (0..1); `change24h` in probability (0.01 = 1 point). */
+  stats?: {
+    open: number | null
+    high: number | null
+    low: number | null
+    change24h: number | null
+  } | null
+}
+
+/** Which pricing source a chart series comes from. Never mixed in one series. */
+export type HistoryBook = 'reference' | 'exchange' | 'house'
+
+/** GET /lobby/events/:id/history: every outcome's series on one grid. */
+export interface EventHistoryResponse {
+  eventId: string
+  book: HistoryBook
+  source: string
+  unit: string
+  range: string
+  intervalSeconds: number
+  from: string
+  to: string
+  series: (Omit<MarketHistoryResponse, 'trades' | 'strike'> & {
+    marketId: string
+    outcomeId: string
+    label?: string
+    marketLabel?: string
+  })[]
 }
 
 /** Candle granularities the history endpoint accepts. */
@@ -199,11 +246,23 @@ export interface MarketChart {
   unit: ChartUnit
   /** Price-to-beat for up/down price markets, in `unit`. */
   strike: number | null
-  /** Where the history comes from, as the API names it (e.g. Polymarket candles, SantiBet trades). */
+  /** Where the history comes from: polymarket, kalshi, santibet_exchange, santibet_house or spot. */
   source?: string
+  book?: HistoryBook
+  /** Books this market has a series in (empty on an older API). */
+  books: HistoryBook[]
+  /** False: no series in the asked book (the chart hides that option). */
+  available: boolean
   stale?: boolean
   lastUpdatedAt?: string | null
   historyStartsAt?: string | null
+  /** From the server, in percent / percentage points; null when unavailable. */
+  stats?: {
+    open: number | null
+    high: number | null
+    low: number | null
+    change24h: number | null
+  } | null
 }
 
 // ── Normalized UI shapes (what components render) ─────────────────────
@@ -228,7 +287,10 @@ export interface UiOutcome {
 /** A team/competitor on a sports event (API-Sports fixtures). */
 export interface EventTeam {
   name: string
+  /** Readable short name ("Villa"); a 3-letter code when it equals `abbreviation`. */
   shortName?: string | null
+  /** 3-letter code ("AST"). */
+  abbreviation?: string | null
   logoUrl?: string | null
   record?: string | null
   side?: 'home' | 'away' | null
@@ -261,7 +323,15 @@ export interface UiMarket {
   status: MarketStatus
   openTime: string
   closeTime: string
+  /** Legacy SantiBet stakes plus partner volume in naira: not SantiBet activity alone. */
   volume: number
+  /** SantiBet Exchange matched volume, naira. Null: no Exchange; undefined: older API. */
+  matchedVolume?: number | null
+  matchedVolume24h?: number | null
+  /** Partner market's own volume (e.g. USD on Polymarket). */
+  externalVolume?: number | null
+  externalVolumeCurrency?: string | null
+  externalVolumeSource?: string | null
   liquidity: number
   slug?: string
   imageUrl?: string | null
@@ -378,6 +448,13 @@ export interface LobbyMarket {
   imageUrl: string | null
   feeBps: number
   volume: string
+  /** Kobo, as a string. Null: no Exchange. "0": Exchange, nothing matched. */
+  matchedVolume?: string | null
+  matchedVolume24h?: string | null
+  /** The partner market's own volume, in its own currency. */
+  externalVolume?: string | null
+  externalVolumeCurrency?: string | null
+  externalVolumeSource?: string | null
   liquidity: string
   openTime: string
   closeTime: string

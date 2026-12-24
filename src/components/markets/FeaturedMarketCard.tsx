@@ -21,7 +21,8 @@ import { chartTimeLabel, useMarketCharts } from '../../data_layer/markets'
 import { LINE_COLORS, mergeSeries } from '../../utils/eventChart'
 import { useCountdown } from '../../hooks/useCountdown'
 import { useOddsFormat } from '../../hooks/useOddsFormat'
-import { formatNairaCompact, formatSharePrice } from '../../utils/functions'
+import { formatSharePrice } from '../../utils/functions'
+import VolumeFigures from './VolumeFigures'
 import {
   categoryIcon,
   marketDisplayTitle,
@@ -165,7 +166,6 @@ const FeaturedMarketCard = ({
     unit === 'usd' ? data[data.length - 1]?.s0 : undefined
   const priceDelta =
     currentPrice != null && strike != null ? currentPrice - strike : null
-  const volume = event.markets.reduce((sum, m) => sum + (m.volume || 0), 0)
   const title = multi ? event.title : marketDisplayTitle(lead)
   const imageUrl = event.imageUrl ?? lead.imageUrl
   const open = () => (multi ? onSelectEvent?.(event) : onSelect?.(lead))
@@ -454,7 +454,7 @@ const FeaturedMarketCard = ({
       {/* Footer */}
       <div className='flex items-center justify-between gap-3 text-xs text-placeholder'>
         <span className='flex shrink-0 items-center gap-2 whitespace-nowrap'>
-          {formatNairaCompact(volume)} Vol
+          <VolumeFigures markets={event.markets} />
           {(event.live || lead.live) && <LiveBadge />}
         </span>
         {controls}
