@@ -13,7 +13,7 @@ import {
 } from '../utils/constants'
 import {
   useGlobalSearch,
-  useLiveBets,
+  useLiveCount,
   useLobbyCategories,
 } from '../data_layer/markets'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -54,6 +54,26 @@ import {
 } from '../utils/functions'
 import type { WalletBalance } from '../types/wallet.types'
 import { WALLET_LABELS } from '../utils/walletLabels'
+
+/** The search dropdown's contents. Mounted only while it's open, so search
+ *  loads nothing until then. */
+const SearchMenu = ({
+  searchTerm,
+  onSelect,
+}: {
+  searchTerm: string
+  onSelect: (result: SearchResult) => void
+}) => {
+  const { sections, query, isSearching } = useGlobalSearch(searchTerm)
+  return (
+    <SearchResultsList
+      sections={sections}
+      loading={isSearching}
+      emptyLabel={query ? `No results for "${query}"` : undefined}
+      onSelect={onSelect}
+    />
+  )
+}
 
 const CategoryRow = () => {
   const location = useLocation()
@@ -304,9 +324,7 @@ const Header = () => {
   const { count: unreadNotifications } = useUnreadNotificationCount()
 
   // Live count badge next to the nav's "Live" link, Kalshi-style ("LIVE 81").
-  // Approximate — one page of the live feed, not a dedicated count endpoint.
-  const { events: liveBets } = useLiveBets({ limit: 100 })
-  const liveCount = liveBets.length
+  const liveCount = useLiveCount()
 
   // Total Balance = cash + the CASH staked on live bets or held for unmatched
   // Exchange orders: the same figure as the My Bets summary card. Bonus stakes are left out (never cash). Shown
@@ -337,8 +355,6 @@ const Header = () => {
   }, [settledCount, queryClient])
 
   const [searchTerm, setSearchTerm] = useState('')
-
-  const { sections, query, isSearching } = useGlobalSearch(searchTerm)
 
   const handleSelectResult = (result: SearchResult) => {
     navigate(result.href)
@@ -404,10 +420,8 @@ const Header = () => {
               className='flex-1 w-55! md:w-70!'
               menuClassName='w-[350px] max-h-[70vh] overflow-y-auto rounded-lg shadow-lg'
               menu={({ close }) => (
-                <SearchResultsList
-                  sections={sections}
-                  loading={isSearching}
-                  emptyLabel={query ? `No results for "${query}"` : undefined}
+                <SearchMenu
+                  searchTerm={searchTerm}
                   onSelect={(result) => {
                     close()
                     handleSelectResult(result)

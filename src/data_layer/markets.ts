@@ -570,6 +570,9 @@ export const useLobbyCategories = () =>
     refetchOnWindowFocus: true,
   })
 
+/** Events per page on the home grid; search suggestions read the same list. */
+export const HOME_EVENTS_LIMIT = 60
+
 export const useEventsInfinite = (
   params: EventQueryParams = {},
   // Keep the previous results on screen while new params load (e.g. typing a search).
@@ -594,15 +597,21 @@ export const useEventsInfinite = (
     refetchInterval: LIST_REFRESH_MS,
   })
 
+const LIVE_REFRESH_MS = 15_000
+
 /**
  * In-play events (GET /api/lobby/live). Lobby feed only — the raw catalogue has
  * no live concept, so it resolves to an empty list there.
  */
-export const useLiveEvents = (params: EventQueryParams = {}, enabled = true) =>
+export const useLiveEvents = (
+  params: EventQueryParams = {},
+  enabled = true,
+  refreshMs = LIVE_REFRESH_MS,
+) =>
   useQuery({
     queryKey: ['lobby-live', params],
     enabled,
-    refetchInterval: 15000,
+    refetchInterval: refreshMs,
     queryFn: async (): Promise<{ events: UiEvent[]; cursor: string | null }> => {
       const feed = await resolveFeed()
       if (feed !== 'lobby') return { events: [], cursor: null }
@@ -625,6 +634,10 @@ export const LIVE_INTERVALS = [
   { label: '1 hour', seconds: 3600 },
 ] as const
 
+// The API lists the rolling rounds ahead of every other crypto event, so a
+// short page holds them all (8 series in Dec 2026).
+const CRYPTO_SERIES_LIMIT = 30
+
 /**
  * Everything bettable in-play: the /lobby/live feed plus the rolling crypto
  * "Up or Down" rounds. The backend only flags some rounds as `live` (today
@@ -637,17 +650,25 @@ export const useLiveBets = (
     category?: string
     enabled?: boolean
     betType?: EventQueryParams['betType']
+    refreshMs?: number
   } = {},
 ) => {
-  const { limit = 40, category, enabled = true, betType } = opts
+  const {
+    limit = 40,
+    category,
+    enabled = true,
+    betType,
+    refreshMs = LIVE_REFRESH_MS,
+  } = opts
   const wantsCrypto =
     enabled && (!category || category.toLowerCase() === 'crypto')
-  const live = useLiveEvents({ limit, betType }, enabled)
+  const live = useLiveEvents({ limit, betType }, enabled, refreshMs)
   const crypto = useQuery({
     queryKey: ['live-crypto-series', betType],
     enabled: wantsCrypto,
-    refetchInterval: 15000,
-    queryFn: () => fetchEvents({ category: 'crypto', limit: 100, betType }),
+    refetchInterval: refreshMs,
+    queryFn: () =>
+      fetchEvents({ category: 'crypto', limit: CRYPTO_SERIES_LIMIT, betType }),
   })
 
   const events = useMemo<UiEvent[]>(() => {
@@ -679,6 +700,15 @@ export const useLiveBets = (
     isError: live.isError && (!wantsCrypto || crypto.isError),
   }
 }
+
+/**
+ * The nav's "Live" badge. On every page, so it refreshes once a minute; it
+ * reads the same lists as the home and /live pages, so it costs nothing extra
+ * there and always matches them. Approximate: one page of the live feed, not
+ * a dedicated count endpoint.
+ */
+export const useLiveCount = () =>
+  useLiveBets({ refreshMs: 60_000 }).events.length
 
 /**
  * Live odds via SSE (GET /api/lobby/stream?markets=&event=). The backend pushes
@@ -839,8 +869,11 @@ export interface LobbyHomeNormalized {
   categories: LobbyCategory[]
 }
 
+/** Events per rail asked of /lobby/home. */
+export const LOBBY_HOME_LIMIT = 12
+
 /** The lobby home rails (featured / hot picks / trending / closing-soon). Lobby feed only. */
-export const useLobbyHome = (limit = 12) =>
+export const useLobbyHome = (limit = LOBBY_HOME_LIMIT) =>
   useQuery({
     queryKey: ['lobby-home', limit],
     refetchInterval: LIST_REFRESH_MS,
@@ -1445,14 +1478,15 @@ export const SEARCH_DEBOUNCE_MS = 1000
 
 /**
  * Global search for the header and the mobile overlay. `limit` (1–25) is
- * passed straight through to the API.
+ * passed straight through to the API. `enabled`: false while search is closed,
+ * so nothing loads until it's opened.
  */
-export const useGlobalSearch = (term: string, limit = 10) => {
+export const useGlobalSearch = (term: string, enabled = true, limit = 10) => {
   const [q] = useDebounce(term.trim(), SEARCH_DEBOUNCE_MS)
 
   const search = useQuery({
     queryKey: ['lobby-search', q, limit],
-    enabled: !!q,
+    enabled: enabled && !!q,
     queryFn: () =>
       get<LobbySearchResponse>(`${LOBBY_BASE}/search`, { q, limit }),
     // Keep the last hits on screen while the next query loads.
@@ -1460,12 +1494,17 @@ export const useGlobalSearch = (term: string, limit = 10) => {
     staleTime: 30_000,
   })
 
-  // Suggestions for the empty state — the same top-volume markets as before.
-  const { data: events } = useEvents({ limit: 100 }, !q)
+  // Suggestions for the empty state: top-volume markets from the home page's
+  // own list, so opening search there loads nothing new.
+  const { data: events, isLoading: isLoadingSuggestions } = useEventsInfinite(
+    { limit: HOME_EVENTS_LIMIT },
+    { enabled: enabled && !q },
+  )
 
   const sections = useMemo<SearchSection[]>(() => {
     if (!q) {
-      const trending = (events?.events ?? [])
+      const trending = (events?.pages ?? [])
+        .flatMap((p) => p.events)
         .flatMap((e) => e.markets)
         .filter((m) => m.yes)
         .sort((a, b) => b.volume - a.volume)
@@ -1489,8 +1528,8 @@ export const useGlobalSearch = (term: string, limit = 10) => {
   return {
     sections,
     query: q,
-    // True only before the first hits for a query arrive (not while refining).
-    isSearching: !!q && search.isLoading,
+    // True only before the first hits (or suggestions) arrive, not while refining.
+    isSearching: q ? search.isLoading : isLoadingSuggestions,
     isError: !!q && search.isError,
   }
 }
