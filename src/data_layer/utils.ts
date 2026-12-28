@@ -343,6 +343,8 @@ export const useSantiBetQuery = <TData = unknown>({
   const queryResult = useQuery<TData, Error>({
     queryKey: queryKey || [path, params],
     queryFn: fetchData,
+    // Balances, bets and the like are re-read whenever a screen opens.
+    staleTime: 0,
     ...(queryOptions || {}),
     enabled: !!cookies?.token && enabled,
   })
@@ -437,6 +439,7 @@ export const useSantiBetInfiniteQuery = <TData = unknown>({
     initialPageParam: undefined,
     getNextPageParam,
     refetchInterval,
+    staleTime: 0,
     enabled: !!cookies?.token && enabled,
   })
 }
