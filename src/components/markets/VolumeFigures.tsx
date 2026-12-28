@@ -3,7 +3,7 @@ import { volumeLabels } from '../../utils/volume'
 
 /**
  * Volume for one market or a whole event: SantiBet's matched volume, and the
- * reference (partner) volume labelled apart, never added together (graph
+ * external (partner) volume labelled apart, never added together (graph
  * requirements). Detail views (`with24h`) also show the last 24 hours and
  * keep ₦0; compact views drop it.
  */
