@@ -34,7 +34,7 @@ export type SportsMatch = {
   league: string
   kickoff: number
   live: boolean
-  /** SantiBet and reference volume, e.g. "₦12K Vol. · $1.2M reference vol."; null when none. */
+  /** SantiBet and external volume, e.g. "₦12K Vol. · ₦1.2M Ex Vol."; null when none. */
   volume: string | null
   cells: Partial<Record<MatchColumn, MatchPick[]>>
   /** Picks for a match with no moneyline: its main market's outcomes. */

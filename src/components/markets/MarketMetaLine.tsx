@@ -17,7 +17,7 @@ const MarketMetaLine = ({
   className?: string
 }) => {
   const tags: MarketTag[] = marketTags(market)
-  // SantiBet and reference volume, labelled apart; nothing when neither is known.
+  // SantiBet and external volume, labelled apart; nothing when neither is known.
   const volume = volumeText([market])
   const showVolume = !!volume
   const showCount =
