@@ -23,7 +23,7 @@ const MobileSearchOverlay = ({
     if (open) setSearchTerm('')
   }, [open])
 
-  const { sections, query, isSearching } = useGlobalSearch(searchTerm)
+  const { sections, query, isSearching } = useGlobalSearch(searchTerm, open)
 
   if (!open) return null
 

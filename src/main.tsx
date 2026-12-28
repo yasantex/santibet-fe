@@ -14,7 +14,9 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       gcTime: 5000 * 100,
-      refetchOnMount: 'always',
+      // Moving between pages reuses data this fresh instead of asking again.
+      // Signed-in calls (useSantiBetQuery) default to 0: always re-read.
+      staleTime: 15_000,
       refetchOnWindowFocus: true,
       refetchOnReconnect: true,
       refetchIntervalInBackground: false,

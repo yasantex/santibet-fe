@@ -9,7 +9,7 @@ import { Button } from '../components/globals/Button'
 import { useAppSelector } from '../utils/hooks'
 import { useLocation, useNavigate } from 'react-router'
 import useAuthNavigate from '../hooks/useAuthNavigate'
-import { useLiveBets } from '../data_layer/markets'
+import { useLiveCount } from '../data_layer/markets'
 import useAccountSuspended from '../hooks/useAccountSuspended'
 import { MY_BETS_PATH, SUSPENDED_CTA_HINT } from '../utils/constants'
 
@@ -32,10 +32,7 @@ const MobileBottomNav = ({
   const isLiveActive = pathname === '/live'
   const isMyBetsActive = pathname === MY_BETS_PATH
 
-  // Same approximation as the desktop nav's "Live 81" badge — one page of
-  // the live feed, not a dedicated count endpoint.
-  const { events: liveBets } = useLiveBets({ limit: 100 })
-  const liveCount = liveBets.length
+  const liveCount = useLiveCount()
 
   return (
     <nav className='fixed inset-x-0 bottom-0 z-40 flex items-stretch justify-between border-t border-border bg-white px-2 pb-[env(safe-area-inset-bottom)] pt-2 lg:hidden'>

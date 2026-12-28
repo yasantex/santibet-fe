@@ -18,6 +18,8 @@ import {
   useLiveBets,
   useLobbyCategories,
   useLobbyHome,
+  HOME_EVENTS_LIMIT,
+  LOBBY_HOME_LIMIT,
   type EventQueryParams,
 } from '../data_layer/markets'
 import { Button } from '../components/globals/Button'
@@ -163,7 +165,7 @@ const MarketsDashboard = () => {
   } = useEventsInfinite(
     // Sorted server-side: the API puts AI markets first, then applies `sort`
     // within each group, so the grid must not re-sort what it gets back.
-    { limit: 60, sort: toSortParam(filters.sort[0]), betType },
+    { limit: HOME_EVENTS_LIMIT, sort: toSortParam(filters.sort[0]), betType },
     { keepPrevious: true },
   )
   // Every page loaded so far (grid + category chips); "Load more" appends a
@@ -178,9 +180,17 @@ const MarketsDashboard = () => {
   )
   // The hero carousel only looks at the first page, so it stays put as more load.
   const firstPageEvents = useMemo(() => data?.pages[0]?.events ?? [], [data])
-  const { data: home, isLoading: isHomeLoading } = useLobbyHome()
-  // Every admin-featured event, not just the few /lobby/home returns.
-  const { data: featuredData } = useEvents({ featured: true, limit: 50 })
+  const {
+    data: home,
+    isLoading: isHomeLoading,
+    isError: isHomeError,
+  } = useLobbyHome()
+  // /lobby/home already carries the admin-featured events. Ask for the full
+  // list only when its rail came back full (there may be more) or it failed.
+  const { data: featuredData } = useEvents(
+    { featured: true, limit: 50 },
+    isHomeError || (home?.featured.length ?? 0) >= LOBBY_HOME_LIMIT,
+  )
   // In-play sports + rolling crypto rounds — the same set as the /live page.
   const { events: allLiveEvents } = useLiveBets({ limit: 40 })
   const { data: lobbyCategories } = useLobbyCategories()
