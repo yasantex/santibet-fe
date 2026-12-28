@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import type { NavigateFunction } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
   LogoutSquare01Icon,
+  SlidersHorizontalIcon,
   Ticket01Icon,
   User02FreeIcons,
 } from '@hugeicons/core-free-icons'
@@ -12,6 +13,8 @@ import {
   MY_BETS_PATH,
   type AppearanceOption,
 } from '../../utils/constants'
+import { useOddsFormat } from '../../hooks/useOddsFormat'
+import { FormSwitch } from './FormSwitch'
 import { ProfileAvatar } from './ReusedText'
 import type { UserData } from '../../types/types'
 
@@ -35,6 +38,7 @@ const ProfileDropdownMenu = ({
   const [appearance, setAppearance] = useState<AppearanceOption>(
     isDark ? 'dark' : 'light',
   )
+  const { format, setFormat } = useOddsFormat()
 
   const handleAppearanceSelect = (value: AppearanceOption) => {
     setAppearance(value)
@@ -94,14 +98,30 @@ const ProfileDropdownMenu = ({
       )}
 
       {generalMenuItems.map((item) => (
-        <div
-          key={item.id}
-          onClick={() => item.action(navigate, close)}
-          className='flex gap-2.5 text-black items-center hover:bg-hover p-2 cursor-pointer'
-        >
-          <HugeiconsIcon icon={item.icon} size={20} />
-          <p className='text-sm text-black font-medium'>{item.label}</p>
-        </div>
+        <Fragment key={item.id}>
+          <div
+            onClick={() => item.action(navigate, close)}
+            className='flex gap-2.5 text-black items-center hover:bg-hover p-2 cursor-pointer'
+          >
+            <HugeiconsIcon icon={item.icon} size={20} />
+            <p className='text-sm text-black font-medium'>{item.label}</p>
+          </div>
+          {/* Off: prices read as a chance ("58%"). On: decimal odds ("1.73x").
+              The menu stays open so the player sees it switch. */}
+          {item.id === 'leaderboard' && (
+            <div className='flex gap-2.5 text-black items-center hover:bg-hover p-2'>
+              <HugeiconsIcon icon={SlidersHorizontalIcon} size={20} />
+              <FormSwitch
+                name='decimalOdds'
+                text='Decimal odds'
+                checked={format === 'odds'}
+                onChange={(on) => setFormat(on ? 'odds' : 'percent')}
+                className='flex-1 justify-between'
+                labelClassName='text-black!'
+              />
+            </div>
+          )}
+        </Fragment>
       ))}
 
       <div className='h-px bg-border my-1' />
