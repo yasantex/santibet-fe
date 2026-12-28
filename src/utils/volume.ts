@@ -7,7 +7,6 @@ type VolumeMarket = Pick<
   | 'matchedVolume'
   | 'matchedVolume24h'
   | 'externalVolume'
-  | 'externalVolumeCurrency'
 >
 
 const sumOrNull = (values: (number | null | undefined)[]) => {
@@ -36,40 +35,21 @@ export const santibetVolume24h = (markets: VolumeMarket[]): number | null =>
   sumOrNull(markets.map((m) => m.matchedVolume24h))
 
 /**
- * The partner markets' own volume, per currency (e.g. USD), never converted
- * or added to SantiBet's. Empty when none is known.
+ * The external (partner) markets' volume in naira, never added to SantiBet's
+ * own. Null when none is known. The API sends `externalVolume` in dollars;
+ * `volume` is the same figure converted to naira by the backend.
  */
-export const globalVolume = (
-  markets: VolumeMarket[],
-): { amount: number; currency: string }[] => {
-  const byCurrency = new Map<string, number>()
-  for (const m of markets) {
-    if (typeof m.externalVolume !== 'number' || !m.externalVolumeCurrency) continue
-    const c = m.externalVolumeCurrency.toUpperCase()
-    byCurrency.set(c, (byCurrency.get(c) ?? 0) + m.externalVolume)
-  }
-  return [...byCurrency].map(([currency, amount]) => ({ amount, currency }))
-}
-
-const formatMoneyCompact = (amount: number, currency: string) => {
-  try {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency,
-      notation: 'compact',
-      maximumFractionDigits: 1,
-    }).format(amount)
-  } catch {
-    return `${currency} ${amount}`
-  }
-}
+export const externalVolume = (markets: VolumeMarket[]): number | null =>
+  sumOrNull(
+    markets.filter((m) => (m.externalVolume ?? 0) > 0).map((m) => m.volume),
+  )
 
 export type VolumeLabel = { text: string; title: string }
 
 /**
  * The volume figures to show, in order: SantiBet's matched volume ("₦12K
- * Vol."), its last 24 hours on detail views, then the reference (partner)
- * volume, labelled apart ("$1.2M reference vol."), per the graph requirements.
+ * Vol."), its last 24 hours on detail views, then the external (partner)
+ * volume, labelled apart ("₦1.2M Ex Vol."), per the graph requirements.
  *
  * ₦0 is left out of compact views (cards, lists) so they don't read "₦0";
  * detail views always show SantiBet's figure when it exists.
@@ -101,11 +81,11 @@ export const volumeLabels = (
       })
     }
   }
-  for (const { amount, currency } of globalVolume(markets)) {
-    if (amount <= 0) continue
+  const external = externalVolume(markets)
+  if (external != null && external > 0) {
     labels.push({
-      text: `${formatMoneyCompact(amount, currency)} reference vol.`,
-      title: 'Traded on the reference market, not on SantiBet',
+      text: `${formatNairaCompact(external)} Ex Vol.`,
+      title: 'External volume, not traded on SantiBet',
     })
   }
   return labels

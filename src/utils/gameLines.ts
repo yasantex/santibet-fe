@@ -30,7 +30,7 @@ export type GameLine = {
 export type GameLineGroup = {
   key: string
   label: string
-  /** SantiBet and reference volume, e.g. "₦12K Vol. · $1.2M reference vol."; null when none. */
+  /** SantiBet and external volume, e.g. "₦12K Vol. · ₦1.2M Ex Vol."; null when none. */
   volume: string | null
   lines: GameLine[]
   /** The line shown until the player moves along the strip. */
