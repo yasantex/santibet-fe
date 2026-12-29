@@ -5,6 +5,7 @@ import { useDebounce } from 'use-debounce'
 import { Button } from '../globals/Button'
 import SuspendedHint from '../globals/SuspendedHint'
 import TeamLogo from '../markets/TeamLogo'
+import { SlipOpponent } from '../bets/BetKindBadge'
 import { LiveBadge } from '../markets/LiveBits'
 import HousePositionRow from './HousePositionRow'
 import { Line, Notice, SlipTabs, StakeField } from './SlipParts'
@@ -38,6 +39,8 @@ import type { WalletBalance } from '../../types/wallet.types'
 import type { HouseQuote, MarketBookView } from '../../types/house.types'
 
 interface HouseSlipProps {
+  /** A sports game: the slip shows the vs SantiBet / Peer badge. */
+  sports?: boolean
   market: UiMarket
   book: MarketBookView
   selectedOutcomeId?: string
@@ -56,6 +59,7 @@ interface HouseSlipProps {
  * are checked again before they're accepted.
  */
 const HouseSlip = ({
+  sports,
   market,
   book,
   selectedOutcomeId,
@@ -203,7 +207,7 @@ const HouseSlip = ({
               {pickLabel ? `${pickLabel} – ` : ''}
               {market.title}
             </p>
-            <p className='text-xs text-neutral-10'>Against the House</p>
+            <SlipOpponent kind='HOUSE' sports={sports} />
           </div>
           {book.isLive && <LiveBadge />}
         </div>

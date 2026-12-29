@@ -18,6 +18,8 @@ import HouseSlip from '../house/HouseSlip'
 import HouseComboPanel from '../house/HouseComboPanel'
 import { useMarket } from '../../data_layer/markets'
 import OrderForm from '../markets/OrderForm'
+import { isPeerOnly } from '../../utils/betKind'
+import { marketHref } from '../../utils/marketDisplay'
 import useAuthNavigate from '../../hooks/useAuthNavigate'
 import { useSantiBetQuery } from '../../data_layer/utils'
 import { showSuccessToast } from '../../utils/toastUtils'
@@ -130,11 +132,14 @@ const SingleBet = ({
   leg,
   onPlaced,
   onRemove,
+  onClose,
 }: {
   leg: ComboLeg
   onPlaced: () => void
   onRemove: () => void
+  onClose: () => void
 }) => {
+  const navigate = useNavigate()
   const { toggle } = useComboSlip()
   const { data: fetched, isLoading, isError } = useMarket(leg.marketId, leg.eventId)
   // The single-market endpoint omits teams; reuse the ones the leg captured so
@@ -179,8 +184,28 @@ const SingleBet = ({
         <p className='text-sm text-neutral-10'>
           We couldn’t load this market. Remove it and try again.
         </p>
+      ) : isPeerOnly(market) ? (
+        // Added before Peer-only games opened their page, or Peer-only since.
+        <div className='flex flex-col gap-3'>
+          <p className='text-sm text-neutral-10'>
+            This game only takes Peer bets, which are placed on its own page.
+          </p>
+          <Button
+            type='button'
+            text='Go to Peer bet'
+            variation='primary'
+            size='large'
+            className='w-full'
+            onClick={() => {
+              onRemove()
+              onClose()
+              navigate(marketHref(market, leg.outcomeId))
+            }}
+          />
+        </div>
       ) : house ? (
         <HouseSlip
+          sports
           market={market}
           book={house}
           selectedOutcomeId={leg.outcomeId}
@@ -541,6 +566,7 @@ const ComboSlip = ({
           <SingleBet
             leg={legs[0]}
             onRemove={() => remove(legs[0].outcomeId)}
+            onClose={onClose}
             onPlaced={() => {
               clear()
               onClose()

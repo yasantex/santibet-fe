@@ -62,6 +62,8 @@ import { useSupport } from '../../support/supportContext'
 import type { ChartMode, ChartPoint, HistoryBook, UiMarket, UiOutcome } from '../../types/market.types'
 import { useCategoryCrumbs } from '../../hooks/useCategoryCrumbs'
 import useMarketBooks from '../../hooks/useMarketBooks'
+import { OpponentBadges } from '../../components/bets/BetKindBadge'
+import { hidesOpponents } from '../../utils/betKind'
 import HouseOutcomesCard from '../../components/house/HouseOutcomesCard'
 import SportsExchangeTable from '../../components/house/SportsExchangeTable'
 import type { BackLay } from '../../types/house.types'
@@ -314,8 +316,10 @@ const MarketDetail = () => {
   // (Over/Under, spread, BTTS) also count by the match's own category.
   const comboable =
     (!!market && isSportsMarket(market)) || (!!event && isSportsMarket(event))
+  const showOpponents =
+    comboable && !(market && hidesOpponents(market)) && !(event && hidesOpponents(event))
   // House / Prediction / Exchange, from the market's books (first = default).
-  const { house, sportsExchange, legacyExchange, modes, ai, predictionKind } =
+  const { house, sportsExchange, legacyExchange, modes, ai, predictionKind, opponents } =
     useMarketBooks(market?.id, { betTypes: market?.betTypes })
   const activeBook: BookMode =
     bookMode && modes.includes(bookMode) ? bookMode : modes[0]
@@ -492,6 +496,8 @@ const MarketDetail = () => {
                 ) : null}
               </div>
             </div>
+            {/* With both, the cards below name and explain each. */}
+            {showOpponents && modes.length < 2 && <OpponentBadges kinds={opponents} />}
             {event?.matchCentre ? (
               <MatchCentre eventId={event.id} compact showMyBets goalAlerts place='market' />
             ) : event?.liveState ? (
@@ -884,6 +890,7 @@ const MarketDetail = () => {
             <ComboMarketPanel market={marketWithTeams ?? market} />
           ) : (
             <TradePanel
+              sports={showOpponents}
               key={market.id}
               market={marketWithTeams ?? market}
               selectedOutcome={selectedOutcome}

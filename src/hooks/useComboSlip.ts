@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { useNavigate } from 'react-router'
 import { useComboQuote } from '../data_layer/bets'
 import { useAppDispatch, useAppSelector } from '../utils/hooks'
 import {
@@ -8,7 +9,8 @@ import {
   updateLegPrices,
   MAX_COMBO_LEGS,
 } from '../redux/comboSlipSlice'
-import { isMarketOpen, marketSport } from '../utils/marketDisplay'
+import { isMarketOpen, marketHref, marketSport } from '../utils/marketDisplay'
+import { isPeerOnly } from '../utils/betKind'
 import { isResultMarket } from '../utils/sportsMatches'
 import { toMajorUnits } from '../utils/functions'
 import { showWarningToast } from '../utils/toastUtils'
@@ -67,6 +69,7 @@ const toLeg = (market: UiMarket, outcome: UiOutcome): ComboLeg => ({
  */
 export const useComboSlip = () => {
   const dispatch = useAppDispatch()
+  const navigate = useNavigate()
   const legs = useAppSelector((s) => s.comboSlip.legs)
 
   const derived = useMemo(() => {
@@ -100,6 +103,7 @@ export const useComboSlip = () => {
    *   (home, draw, away),
    * - tapping a market from an event that already has a *different* market is
    *   blocked with a clear message,
+   * - a Peer-only market opens its page on that outcome instead,
    * - otherwise it's added (up to the leg cap).
    */
   const toggle = (market: UiMarket, outcome: UiOutcome) => {
@@ -111,6 +115,10 @@ export const useComboSlip = () => {
     }
     if (!isMarketOpen(market)) {
       showWarningToast('This market is closed')
+      return
+    }
+    if (isPeerOnly(market)) {
+      navigate(marketHref(market, outcome.id))
       return
     }
     const sameMarketOnTicket = legs.some((l) => l.marketId === market.id)
@@ -141,7 +149,8 @@ export const useComboSlip = () => {
   /**
    * Pick a market of a match, replacing whatever pick that match already has
    * (e.g. moving from Over 2.5 to Over 1.5). Tapping the pick already on the
-   * ticket removes it, as with `toggle`. Returns whether a pick was replaced.
+   * ticket removes it, and a Peer-only market opens its page, as with
+   * `toggle`. Returns whether a pick was replaced.
    */
   const pickForMatch = (market: UiMarket, outcome: UiOutcome): boolean => {
     if (legs.some((l) => l.outcomeId === outcome.id)) {
@@ -150,6 +159,10 @@ export const useComboSlip = () => {
     }
     if (!isMarketOpen(market)) {
       showWarningToast('This market is closed')
+      return false
+    }
+    if (isPeerOnly(market)) {
+      navigate(marketHref(market, outcome.id))
       return false
     }
     const current = legs.find((l) => l.eventId === matchIdOf(market))

@@ -13,6 +13,7 @@ import {
   TONE_STYLES,
 } from '../../utils/marketDisplay'
 import TeamLogo from './TeamLogo'
+import { OpponentBadges } from '../bets/BetKindBadge'
 import {
   buildSportsMatches,
   championsLeagueWeek,
@@ -170,19 +171,22 @@ const MatchRow = ({
     </div>
 
     <div className={`grid grid-cols-1 gap-2 md:gap-3 ${gridFor(columns.length)}`}>
-      <Link
-        to={`/events/${match.eventId}`}
-        className='flex min-w-0 flex-col justify-center gap-1.5'
-      >
-        {(match.teams.length >= 2 ? match.teams : [match.title]).map((team) => (
-          <span key={team} className='flex min-w-0 items-center gap-2'>
-            <TeamLogo team={findTeam(match.teamInfo, team)} size={20} />
-            <span className='truncate text-sm font-semibold text-black hover:underline'>
-              {team}
+      <div className='flex min-w-0 flex-col justify-center gap-2'>
+        <Link
+          to={`/events/${match.eventId}`}
+          className='flex min-w-0 flex-col gap-1.5'
+        >
+          {(match.teams.length >= 2 ? match.teams : [match.title]).map((team) => (
+            <span key={team} className='flex min-w-0 items-center gap-2'>
+              <TeamLogo team={findTeam(match.teamInfo, team)} size={20} />
+              <span className='truncate text-sm font-semibold text-black hover:underline'>
+                {team}
+              </span>
             </span>
-          </span>
-        ))}
-      </Link>
+          ))}
+        </Link>
+        <OpponentBadges kinds={match.opponents} />
+      </div>
       {columns.map((column) => (
         // Phones have room for one column: the market picked above the list.
         <div
@@ -274,6 +278,7 @@ const MatchCard = ({ match, onPick }: { match: SportsMatch; onPick: Handler }) =
           </span>
         ))}
       </Link>
+      <OpponentBadges kinds={match.opponents} />
 
       <div className='mt-auto flex flex-col gap-1.5'>
         {question && (

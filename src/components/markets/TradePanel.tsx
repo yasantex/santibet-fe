@@ -23,6 +23,9 @@ interface TradePanelProps {
    *  "Match Winner" / "Al Ain FC", in place of the market's own question
    *  (see OrderForm's `pickLabel`). Yes/No still picks the side. */
   pick?: { heading: string; label: string }
+  /** Badge the slip vs SantiBet / Peer: sports that aren't live or esports.
+   *  Known from the event: a market fetched alone says "General". */
+  sports?: boolean
   /** Which book to bet on, picked with the page's mode cards. Falls back to
    *  the market's first mode when it doesn't have that book. */
   book?: BookMode
@@ -41,6 +44,7 @@ const TradePanel = ({
   selectedOutcome,
   onSelectOutcome,
   pick,
+  sports,
   book,
   exchangeSide,
   onExchangeSide,
@@ -89,6 +93,7 @@ const TradePanel = ({
   if (activeBook === 'house' && house) {
     return (
       <HouseSlip
+        sports={sports}
         market={market}
         book={house}
         pickLabel={pick?.label}
@@ -102,6 +107,7 @@ const TradePanel = ({
   if (activeBook === 'exchange' && sportsExchange) {
     return (
       <SportsExchangeSlip
+        sports={sports}
         market={market}
         book={sportsExchange}
         selectedOutcomeId={outcome?.id}
@@ -117,6 +123,7 @@ const TradePanel = ({
   if (activeBook === 'exchange' && legacyExchange) {
     return (
       <ExchangePanel
+        sports={sports}
         market={market}
         exchange={legacyExchange}
         pickLabel={pick?.label}
