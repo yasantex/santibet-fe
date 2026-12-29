@@ -13,8 +13,8 @@ export const TERM_TIPS = {
 
   // Ways to bet
   house:
-    'You bet against SantiBet at the odds shown. Your payout is fixed when the bet is accepted.',
-  peer: 'You bet against other players and choose your own odds. Your bet goes through once another player takes the other side.',
+    'You bet against SantiBet at the odds shown. Your payout is fixed when the bet is accepted, with no waiting for another player.',
+  peer: 'You bet against other players and choose your own odds. Your bet only goes through once it’s matched. Any part still waiting isn’t a bet yet, so it can’t win or be settled. Peer bets are single bets, not combos.',
   prediction: 'Bet on the result at the price shown.',
 
   // Market tables

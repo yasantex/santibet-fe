@@ -139,6 +139,8 @@ const InfoTip = ({
             ref={tipRef}
             id={id}
             role='tooltip'
+            // A portal's clicks still bubble to React parents: don't open the card.
+            onClick={(e) => e.stopPropagation()}
             style={{
               top: pos?.top ?? 0,
               left: pos?.left ?? 0,

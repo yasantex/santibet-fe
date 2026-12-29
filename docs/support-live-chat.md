@@ -16,6 +16,17 @@ Live chat is in-house (replaced Chatwoot, 2026-11). Backend reference:
 - `src/data_layer/supportChat.ts` — API calls + query keys.
 - `src/data_layer/notificationStream.tsx` — `support_message` / `support_typing` / `support_conversation` events → `subscribeToSupport`.
 
+## Menu bot
+
+`GET /support/chat` → `newChat` says who answers a new chat: `BOT` (default),
+`AI` or `PEOPLE`. For `BOT` the panel shows "Chat with us" instead of a text
+box. The bot's messages have `sender: "ASSISTANT"` and `options` (buttons);
+only the newest message shows them. A tap sends the label as the message with
+the button's id in `context.menuOptionId`. While `menuBotState` is `ACTIVE`
+there is no text box; on `DONE` (handed to an agent, an agent replied, or
+resolved) it becomes a normal chat. The state arrives on `support_conversation`
+events.
+
 ## AI assistant
 
 When the backend's `support-assistant` flag is on, new chats are answered by

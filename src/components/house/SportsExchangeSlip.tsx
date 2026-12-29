@@ -7,6 +7,7 @@ import { Button } from '../globals/Button'
 import ConfirmationModal from '../globals/ConfirmationModal'
 import SuspendedHint from '../globals/SuspendedHint'
 import TeamLogo from '../markets/TeamLogo'
+import { SlipOpponent } from '../bets/BetKindBadge'
 import ExchangeBonusPicker from '../bonus/ExchangeBonusPicker'
 import InfoTip from '../globals/InfoTip'
 import { TERM_TIPS } from '../../utils/glossary'
@@ -52,6 +53,8 @@ import type {
 } from '../../types/house.types'
 
 interface SportsExchangeSlipProps {
+  /** A sports game: the slip shows the vs SantiBet / Peer badge. */
+  sports?: boolean
   market: UiMarket
   book: MarketBookView
   selectedOutcomeId?: string
@@ -92,6 +95,7 @@ const startOdds = (book: MarketBookView, outcomeId: string | undefined, side: Ba
  * cancelled) and isn't a bet until it matches. A lay holds its liability.
  */
 const SportsExchangeSlip = ({
+  sports,
   market,
   book,
   selectedOutcomeId,
@@ -372,7 +376,7 @@ const SportsExchangeSlip = ({
           <div className='flex flex-col gap-2'>
             <div>
               <p className='text-sm font-bold text-black'>{market.title}</p>
-              <p className='text-xs text-neutral-10'>Peer · matched with other customers</p>
+              <SlipOpponent kind='EXCHANGE' sports={sports} />
             </div>
             <div className='grid grid-cols-2 gap-1 rounded-lg bg-white p-1'>
               {(['BACK', 'LAY'] as const).map((s) => (

@@ -56,6 +56,10 @@ const useMarketBooks = (
     : betTypes?.includes('FIXED_ODDS')
       ? 'FIXED_ODDS'
       : null
+  /** Who it's bet against (see `opponentKinds`), from the books themselves. */
+  const opponents: BetKind[] = closed
+    ? []
+    : modes.flatMap((m) => (m === 'prediction' ? [] : MODE_KINDS[m]))
   /** SantiBet's AI-priced markets (House and/or Exchange books). */
   const ai = view?.pricingPolicy === 'AI_DYNAMIC'
   return {
@@ -67,6 +71,7 @@ const useMarketBooks = (
     ai,
     closed,
     predictionKind,
+    opponents,
     isLoading,
   }
 }

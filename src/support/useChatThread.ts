@@ -121,6 +121,7 @@ export function useChatThread({
     setConversation(conv)
     setMessages((current) => merge(current, page.data))
     setHasMore((previous) => previous || page.hasMore)
+    setLoadError(false)
   }, [])
 
   // Load whenever the conversation changes.
@@ -177,6 +178,7 @@ export function useChatThread({
                   ...c,
                   status: event.status,
                   ...(event.assistantState ? { assistantState: event.assistantState } : {}),
+                  ...(event.menuBotState !== undefined ? { menuBotState: event.menuBotState } : {}),
                 }
               : c,
           )
@@ -245,6 +247,11 @@ export function useChatThread({
         }
         queryClient.invalidateQueries({ queryKey: CHAT_SUMMARY_KEY })
         queryClient.invalidateQueries({ queryKey: CHAT_CONVERSATIONS_KEY })
+        // The menu bot's reply is already saved. Fetch it: on a first send its
+        // push can arrive before we know which conversation it belongs to.
+        if (result.conversation.menuBotState === 'ACTIVE' || context?.menuOptionId) {
+          await refresh().catch(() => setLoadError(true))
+        }
       } catch (error) {
         const reason = errorMessage(error)
         setMessages((current) =>
@@ -258,7 +265,7 @@ export function useChatThread({
       }
       return null
     },
-    [onConversation, queryClient],
+    [onConversation, queryClient, refresh],
   )
 
   const send = useCallback(
@@ -267,10 +274,14 @@ export function useChatThread({
       if (!body) return Promise.resolve(null)
       const clientMessageId = newClientMessageId()
       setMessages((current) => [
-        ...current,
+        // Another button was picked instead of retrying the one that failed.
+        ...(context?.menuOptionId
+          ? current.filter((m) => !(m.failed && m.context?.menuOptionId))
+          : current),
         {
           id: `local-${clientMessageId}`,
           clientMessageId,
+          context,
           conversationId: idRef.current ?? '',
           sender: 'USER',
           body,
@@ -292,7 +303,7 @@ export function useChatThread({
           m.id === message.id ? { ...m, pending: true, failed: false } : m,
         ),
       )
-      void deliver(message.body, message.clientMessageId)
+      void deliver(message.body, message.clientMessageId, message.context)
     },
     [deliver],
   )

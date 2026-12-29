@@ -12,6 +12,8 @@ import BookModeCards, { type BookMode } from '../exchange/BookModeCards'
 import ExchangeTable, { type ExchangeTableRow } from '../exchange/ExchangeTable'
 import HowItWorksCard from '../exchange/HowItWorksCard'
 import useMarketBooks from '../../hooks/useMarketBooks'
+import { OpponentBadges } from '../bets/BetKindBadge'
+import { hidesOpponents } from '../../utils/betKind'
 import {
   EXCHANGE_BOOK_POLL_MS,
   hasExchange,
@@ -242,7 +244,7 @@ const MultiChoiceEventView = ({
   }, [views, matchChoices, markets, labels, event.teams])
   const exchangeOn = exchangeRows.length > 0
   // The selected choice's own books decide House vs Prediction.
-  const { modes: selectedModes, predictionKind } = useMarketBooks(
+  const { modes: selectedModes, predictionKind, opponents } = useMarketBooks(
     selectedMarket?.id,
     { betTypes: selectedMarket?.betTypes },
   )
@@ -261,9 +263,11 @@ const MultiChoiceEventView = ({
   // Sports picks can go on the bet slip as a combo leg instead of a single
   // bet. Markets here can come back as "General", so the event decides too.
   const [sportsMode, setSportsMode] = useState<'single' | 'combo'>('single')
-  const comboable =
-    activeBook !== 'exchange' &&
-    (isSportsMarket(event) || (!!selectedMarket && isSportsMarket(selectedMarket)))
+  const sports =
+    isSportsMarket(event) || (!!selectedMarket && isSportsMarket(selectedMarket))
+  const comboable = activeBook !== 'exchange' && sports
+  const showOpponents =
+    sports && !hidesOpponents(event) && !(selectedMarket && hidesOpponents(selectedMarket))
   const comboMode = comboable && sportsMode === 'combo'
 
   const panel = selectedMarket && (
@@ -296,6 +300,7 @@ const MultiChoiceEventView = ({
         />
       ) : (
         <TradePanel
+          sports={showOpponents}
           key={matchChoices && !selectedChoice ? selectedMarket.id : 'choice'}
           market={selectedMarket}
           selectedOutcome={selectedOutcome}
@@ -333,6 +338,8 @@ const MultiChoiceEventView = ({
             <h1 className='text-xl leading-tight font-bold text-black md:text-3xl'>
               {event.title}
             </h1>
+            {/* With both, the cards below name and explain each. */}
+            {showOpponents && modes.length < 2 && <OpponentBadges kinds={opponents} />}
           </div>
         </div>
 
