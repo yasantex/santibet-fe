@@ -8,6 +8,19 @@ export type MessageSender = 'USER' | 'AGENT' | 'SYSTEM' | 'ASSISTANT'
 /** ACTIVE = the AI assistant is answering; HANDED_OFF = a person has it; OFF = never AI. */
 export type AssistantState = 'ACTIVE' | 'HANDED_OFF' | 'OFF'
 
+/** ACTIVE = the menu bot has the chat (buttons only); DONE = it has stepped aside; null = never had it. */
+export type MenuBotState = 'ACTIVE' | 'DONE'
+/** Who answers a new chat: the menu bot, the AI assistant, or the support team. */
+export type NewChatHandler = 'BOT' | 'AI' | 'PEOPLE'
+
+/** A button under a menu bot message. Tapping it sends `label`, with `id` in the context. */
+export interface ChatOption {
+  id: string
+  label: string
+  /** e.g. "TOPIC", "AGENT". */
+  action: string
+}
+
 export interface ChatConversation {
   id: string
   /** e.g. "SB-10423" — what the player quotes back. */
@@ -21,6 +34,7 @@ export interface ChatConversation {
   assistantState: AssistantState
   /** The AI assistant's display name, e.g. "Santi". */
   assistantName: string
+  menuBotState?: MenuBotState | null
   lastMessageAt: string
   lastMessagePreview: string | null
   lastMessageSender: MessageSender | null
@@ -37,12 +51,16 @@ export interface ChatMessage {
   sender: MessageSender
   body: string
   agentName: string | null
+  /** The menu bot's buttons; null on every other message. */
+  options?: ChatOption[] | null
   createdAt: string
 }
 
 /** A message on screen: sent, or still on its way (optimistic) / failed. */
 export interface DisplayMessage extends ChatMessage {
   clientMessageId?: string
+  /** What it was sent with, so a retry sends the same. */
+  context?: ChatContext
   pending?: boolean
   failed?: boolean
 }
@@ -52,6 +70,8 @@ export interface ChatSummary {
   unread: number
   /** Whether new chats are answered by the AI assistant first. */
   assistant: { enabled: boolean; name: string }
+  /** Missing on a backend without the menu bot. */
+  newChat?: NewChatHandler
 }
 
 export interface ConversationList {
@@ -70,6 +90,8 @@ export interface ChatContext {
   userAgent?: string
   marketId?: string
   marketTitle?: string
+  /** The menu bot button that was tapped. */
+  menuOptionId?: string
 }
 
 export interface SendMessageRequest {
@@ -109,6 +131,7 @@ export interface SupportConversationStreamEvent {
   conversationId: string
   status: ConversationStatus
   assistantState?: AssistantState
+  menuBotState?: MenuBotState | null
   at: string
 }
 
