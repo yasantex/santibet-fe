@@ -131,6 +131,7 @@ const SupportProvider = ({ children }: { children: ReactNode }) => {
           onConversationChange={show}
           onClose={closeChat}
           assistant={summary.data?.assistant}
+          newChat={summary.data?.newChat}
         />
       )}
       {report.open && (

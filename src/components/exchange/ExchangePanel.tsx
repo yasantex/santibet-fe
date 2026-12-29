@@ -8,6 +8,7 @@ import { Button } from '../globals/Button'
 import ConfirmationModal from '../globals/ConfirmationModal'
 import SuspendedHint from '../globals/SuspendedHint'
 import TeamLogo from '../markets/TeamLogo'
+import { SlipOpponent } from '../bets/BetKindBadge'
 import ExchangeOrderBook from './ExchangeOrderBook'
 import ExchangeBonusPicker from '../bonus/ExchangeBonusPicker'
 import InfoTip from '../globals/InfoTip'
@@ -67,6 +68,8 @@ const QUICK_STAKES = [100, 200, 500, 1000]
 const PRICE_STEP_MINOR = 100
 
 interface ExchangePanelProps {
+  /** A sports game: the slip shows the vs SantiBet / Peer badge. */
+  sports?: boolean
   market: UiMarket
   exchange: ExchangeMarket
   selectedOutcomeId?: string
@@ -85,6 +88,7 @@ interface ExchangePanelProps {
  * positions (with Cash Out) and orders still waiting to match.
  */
 const ExchangePanel = ({
+  sports,
   market,
   exchange,
   selectedOutcomeId,
@@ -437,9 +441,7 @@ const ExchangePanel = ({
                 {pickLabel ? `${pickLabel} – ` : ''}
                 {market.title}
               </p>
-              <p className='text-xs text-neutral-10'>
-                Peer · matched with other customers
-              </p>
+              <SlipOpponent kind='EXCHANGE' sports={sports} />
             </div>
             <div className='flex items-center gap-2 rounded-xl bg-white p-2'>
               <TeamLogo team={findTeam(market.teams, pickLabel ?? outcome?.label ?? '')} size={24} />

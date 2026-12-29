@@ -16,6 +16,8 @@ import TeamLogo from './TeamLogo'
 import { MarketCountdown } from '../globals/ReusedText'
 import ShareMarketButton from './ShareMarketButton'
 import MarketMetaLine from './MarketMetaLine'
+import { OpponentBadges } from '../bets/BetKindBadge'
+import { hidesOpponents, opponentKinds } from '../../utils/betKind'
 import { useComboSlip, isSportsMarket } from '../../hooks/useComboSlip'
 import { useOddsFormat } from '../../hooks/useOddsFormat'
 
@@ -272,9 +274,14 @@ const MarketCard = ({
         </div>
       </div>
 
-      <h3 className='line-clamp-2 min-h-11 text-base leading-snug font-bold text-black'>
-        {stripCategoryPrefix(marketDisplayTitle(market), market.category)}
-      </h3>
+      <div className='flex flex-col gap-2'>
+        <h3 className='line-clamp-2 min-h-11 text-base leading-snug font-bold text-black'>
+          {stripCategoryPrefix(marketDisplayTitle(market), market.category)}
+        </h3>
+        {comboEnabled && !live && !hidesOpponents(market) && (
+          <OpponentBadges kinds={opponentKinds([market])} />
+        )}
+      </div>
       <div className='flex flex-1 flex-col justify-end gap-2'>
         {isBinary ? (
           <div className='flex flex-col gap-4'>

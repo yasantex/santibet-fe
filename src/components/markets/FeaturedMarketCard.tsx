@@ -20,6 +20,7 @@ import type {
 import { chartTimeLabel, useMarketCharts } from '../../data_layer/markets'
 import { LINE_COLORS, mergeSeries } from '../../utils/eventChart'
 import { useCountdown } from '../../hooks/useCountdown'
+import { isSportsMarket } from '../../hooks/useComboSlip'
 import { useOddsFormat } from '../../hooks/useOddsFormat'
 import { formatSharePrice } from '../../utils/functions'
 import VolumeFigures from './VolumeFigures'
@@ -38,6 +39,8 @@ import ChartTooltip from './ChartTooltip'
 import ChartRangeTabs from './ChartRangeTabs'
 import ShareMarketButton from './ShareMarketButton'
 import { LiveBadge } from './LiveBits'
+import { OpponentBadges } from '../bets/BetKindBadge'
+import { hidesOpponents, opponentKinds } from '../../utils/betKind'
 import { chanceEndLabels, chanceXAxis } from './chartEndLabels'
 import { chanceScale, LINE_DASH } from '../../utils/chanceChart'
 
@@ -202,6 +205,9 @@ const FeaturedMarketCard = ({
           <h2 className='line-clamp-2 text-lg leading-snug font-bold text-black md:text-2xl'>
             {title}
           </h2>
+          {isSportsMarket(event) && !lead.live && !hidesOpponents(event) && (
+            <OpponentBadges kinds={opponentKinds(winner ? [winner] : markets)} />
+          )}
         </div>
         <div className='flex shrink-0 items-center gap-3 pt-1'>
           <ShareMarketButton market={lead} iconSize={20} />

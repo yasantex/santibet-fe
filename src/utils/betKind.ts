@@ -4,6 +4,7 @@ import type {
   BetKindFilter,
   BetPosition,
 } from '../types/bet.types'
+import { TERM_TIPS } from './glossary'
 
 /** What each kind of bet is called on screen (slip, history, tabs). */
 export const BET_KIND_LABEL: Record<BetKind, string> = {
@@ -16,8 +17,8 @@ export const BET_KIND_LABEL: Record<BetKind, string> = {
 
 /** One line on how each kind pays, for the slip and tooltips. */
 export const BET_KIND_HINT: Record<BetKind, string> = {
-  HOUSE: 'Against SantiBet at fixed odds. Your payout is set when you bet.',
-  EXCHANGE: 'Against other customers at your own odds.',
+  HOUSE: TERM_TIPS.house,
+  EXCHANGE: TERM_TIPS.peer,
   POOL: "A share of the pool. Odds change until the market closes; if nobody bets against you, your stake comes back.",
   FIXED_ODDS: 'Fixed odds. Your payout is set when you bet.',
   COMBO: 'Several picks in one bet. Every pick must win.',
@@ -36,6 +37,28 @@ export const betKindOf = (bet: Bet | BetPosition): BetKind => {
     : (bet.estimated ?? false)
   return pool ? 'POOL' : 'FIXED_ODDS'
 }
+
+/**
+ * Who a game's markets are bet against: SantiBet, other players (Peer), or
+ * both. Empty when the API doesn't say, or they take no new bets.
+ */
+export const opponentKinds = (markets: { betTypes?: BetKind[] }[]): BetKind[] =>
+  (['HOUSE', 'EXCHANGE'] as const).filter((kind) =>
+    markets.some((m) => m.betTypes?.includes(kind)),
+  )
+
+type GameInfo = { category?: string; categorySlug?: string; live?: boolean }
+
+/** Live games and esports are never vs SantiBet, so their cards, pages and
+ *  slips leave the vs SantiBet / Peer badge off, as non-sports ones do. */
+export const hidesOpponents = (game: GameInfo) =>
+  !!game.live ||
+  [game.categorySlug, game.category].some((c) => /^esports(-|$)/i.test(c ?? ''))
+
+/** Only takes bets against other players, so it can't go on the bet slip
+ *  (singles there are vs SantiBet or a pool, and combos never use Peer). */
+export const isPeerOnly = (market: { betTypes?: BetKind[] }) =>
+  !!market.betTypes?.length && market.betTypes.every((k) => k === 'EXCHANGE')
 
 /** The Bet History tabs, in order. Exchange bets come from their own lists. */
 export type BetKindTab = 'all' | BetKindFilter | 'exchange'

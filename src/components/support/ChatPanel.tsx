@@ -23,13 +23,12 @@ import {
 import { useChatThread } from '../../support/useChatThread'
 import type {
   ChatConversation,
+  ChatOption,
   DisplayMessage,
+  NewChatHandler,
 } from '../../types/supportChat.types'
 import { useSupport } from '../../support/supportContext'
 import SupportHome from './SupportHome'
-import HelpTopicView from './HelpTopicView'
-import { useHelpMenu } from '../../data_layer/supportHelp'
-import type { HelpTopic } from '../../types/supportHelp.types'
 
 const MAX_CHARS = 4000
 
@@ -79,6 +78,8 @@ interface Props {
   onClose: () => void
   /** Whether new chats are answered by the AI assistant first, and its name. */
   assistant?: { enabled: boolean; name: string }
+  /** Who answers a new chat. */
+  newChat?: NewChatHandler
   /** Begin on the support home (FAQs, "Send us a message"); Back returns to it. */
   startOnHome?: boolean
 }
@@ -93,16 +94,14 @@ const ChatPanel = ({
   onConversationChange,
   onClose,
   assistant,
+  newChat,
   startOnHome = false,
 }: Props) => {
   const { user } = useAppSelector((state) => state.user)
   const authNavigate = useAuthNavigate()
-  const [view, setView] = useState<'home' | 'topic' | 'thread' | 'history'>(
+  const [view, setView] = useState<'home' | 'thread' | 'history'>(
     startOnHome ? 'home' : 'thread',
   )
-  /** The help-menu topic on screen; null = "Something else". */
-  const [topic, setTopic] = useState<HelpTopic | null>(null)
-  const { data: helpMenu } = useHelpMenu()
   const signIn = () => {
     onClose()
     authNavigate('/signin')
@@ -133,26 +132,7 @@ const ChatPanel = ({
           hasConversation={!!conversationId}
           onMessages={() => setView('history')}
           onSend={() => setView('thread')}
-          onTopic={(picked) => {
-            setTopic(picked)
-            setView('topic')
-          }}
           onClose={onClose}
-        />
-      ) : view === 'topic' ? (
-        // Before the sign-in gate: the written answers are for everyone.
-        <HelpTopicView
-          key={topic?.id ?? 'something-else'}
-          topic={topic}
-          replyTimeNote={helpMenu?.replyTimeNote ?? ''}
-          userId={user?.id ?? null}
-          onBack={() => setView('home')}
-          onClose={onClose}
-          onSignIn={signIn}
-          onStarted={(conversation) => {
-            onConversationChange(conversation.id)
-            setView('thread')
-          }}
         />
       ) : !user ? (
         <>
@@ -206,6 +186,7 @@ const ChatPanel = ({
           onBack={backToHome}
           onClose={onClose}
           assistant={assistant}
+          newChat={newChat}
         />
       )}
     </section>
@@ -273,6 +254,7 @@ const ThreadView = ({
   onBack,
   onClose,
   assistant,
+  newChat,
 }: {
   conversationId: string | undefined
   onConversationChange: (id: string | undefined) => void
@@ -281,6 +263,7 @@ const ThreadView = ({
   onBack?: () => void
   onClose: () => void
   assistant?: { enabled: boolean; name: string }
+  newChat?: NewChatHandler
 }) => {
   const onConversation = useCallback(
     (c: ChatConversation) => onConversationChange(c.id),
@@ -293,6 +276,16 @@ const ThreadView = ({
   })
   const { conversation, messages, typingAgent } = thread
 
+  const botActive = conversation?.menuBotState === 'ACTIVE'
+  const startsWithBot = !conversationId && newChat === 'BOT'
+  // No typing while the menu bot has the chat, or before we know who has it.
+  const canType = conversationId ? !!conversation && !botActive : !startsWithBot
+  const sending = messages.some((m) => m.pending)
+  /** Only the newest message keeps its buttons; one still sending doesn't count yet. */
+  const optionsId = botActive
+    ? messages.filter((m) => !m.pending && !m.failed).at(-1)?.id
+    : undefined
+
   const [draft, setDraft] = useState('')
   const [sendError, setSendError] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -303,22 +296,27 @@ const ThreadView = ({
   useLayoutEffect(() => {
     const el = scrollRef.current
     if (el && stickToBottom.current) el.scrollTop = el.scrollHeight
-  }, [messages.length, typingAgent])
+  }, [messages.length, typingAgent, optionsId, canType])
 
   useEffect(() => {
     inputRef.current?.focus()
-  }, [conversationId])
+  }, [conversationId, canType])
 
-  const submit = async (text = draft) => {
-    if (!text.trim()) return
-    setDraft('')
+  const deliver = async (text: string, menuOptionId?: string) => {
     setSendError('')
     stickToBottom.current = true
     const error = await thread.send(text, {
       pageUrl: window.location.href,
       userAgent: navigator.userAgent,
+      ...(menuOptionId ? { menuOptionId } : {}),
     })
     if (error) setSendError(error)
+  }
+
+  const submit = async (text = draft) => {
+    if (!text.trim()) return
+    setDraft('')
+    await deliver(text)
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -329,20 +327,24 @@ const ThreadView = ({
   }
 
   const resolved = conversation?.status === 'RESOLVED'
-  const aiActive = conversation?.assistantState === 'ACTIVE'
+  const aiActive = !botActive && conversation?.assistantState === 'ACTIVE'
   const subtitle = conversation
     ? `${conversation.ticketNumber} · ${
-        aiActive
-          ? `${conversation.assistantName} (AI assistant)`
-          : conversation.agentName
-            ? `${conversation.agentName} is helping you`
-            : conversation.assistantState === 'HANDED_OFF'
-              ? 'A person from our team will reply here'
-              : STATUS_LABEL[conversation.status]
+        botActive
+          ? 'Pick an option below'
+          : aiActive
+            ? `${conversation.assistantName} (AI assistant)`
+            : conversation.agentName
+              ? `${conversation.agentName} is helping you`
+              : conversation.assistantState === 'HANDED_OFF'
+                ? 'A person from our team will reply here'
+                : STATUS_LABEL[conversation.status]
       }`
-    : assistant?.enabled
-      ? `${assistant.name}, our AI assistant, replies instantly`
-      : 'We usually reply within a few minutes'
+    : startsWithBot
+      ? 'Quick answers, or talk to an agent'
+      : assistant?.enabled
+        ? `${assistant.name}, our AI assistant, replies instantly`
+        : 'We usually reply within a few minutes'
 
   return (
     <>
@@ -384,7 +386,8 @@ const ThreadView = ({
         ) : messages.length === 0 ? (
           <Welcome
             onPick={(topic) => void submit(topic)}
-            assistantName={assistant?.enabled ? assistant.name : null}
+            onStart={startsWithBot ? () => void deliver('Hi') : undefined}
+            assistantName={!startsWithBot && assistant?.enabled ? assistant.name : null}
           />
         ) : (
           <>
@@ -406,7 +409,17 @@ const ThreadView = ({
                 key={message.id}
                 message={message}
                 previous={messages[index - 1]}
-                onRetry={() => thread.retry(message)}
+                onRetry={() => {
+                  setSendError('')
+                  thread.retry(message)
+                }}
+                menuBot={
+                  !!conversation?.menuBotState &&
+                  message.agentName !== conversation.assistantName
+                }
+                options={message.id === optionsId ? message.options : null}
+                optionsDisabled={sending}
+                onOption={(option) => void deliver(option.label, option.id)}
               />
             ))}
             {typingAgent && (
@@ -449,47 +462,56 @@ const ThreadView = ({
         />
       )}
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          void submit()
-        }}
-        className='border-t border-border p-3'
-      >
-        {sendError && (
-          <p className='mb-2 flex items-center gap-1.5 text-xs text-error'>
+      {canType ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void submit()
+          }}
+          className='border-t border-border p-3'
+        >
+          {sendError && (
+            <p className='mb-2 flex items-center gap-1.5 text-xs text-error'>
+              <HugeiconsIcon icon={Alert02Icon} size={14} />
+              {sendError}
+            </p>
+          )}
+          <div className='flex items-end gap-2 rounded-2xl border border-border bg-white px-3 py-2 focus-within:border-black'>
+            <textarea
+              ref={inputRef}
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value)
+                if (e.target.value) thread.notifyTyping()
+              }}
+              onKeyDown={onKeyDown}
+              rows={1}
+              maxLength={MAX_CHARS}
+              placeholder={resolved ? 'Reply to reopen this conversation…' : 'Type your message…'}
+              aria-label='Message'
+              className='max-h-32 min-h-6 flex-1 resize-none bg-transparent text-sm text-black outline-none [field-sizing:content] placeholder:text-placeholder'
+            />
+            <button
+              type='submit'
+              aria-label='Send'
+              disabled={!draft.trim()}
+              className='flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-black text-white transition-opacity disabled:cursor-default disabled:opacity-30'
+            >
+              <HugeiconsIcon icon={SentIcon} size={16} />
+            </button>
+          </div>
+          <p className='mt-1.5 text-center text-[11px] text-placeholder'>
+            Never share your password or card PIN — our team will never ask.
+          </p>
+        </form>
+      ) : (
+        sendError && (
+          <p className='flex items-center gap-1.5 border-t border-border p-3 text-xs text-error'>
             <HugeiconsIcon icon={Alert02Icon} size={14} />
             {sendError}
           </p>
-        )}
-        <div className='flex items-end gap-2 rounded-2xl border border-border bg-white px-3 py-2 focus-within:border-black'>
-          <textarea
-            ref={inputRef}
-            value={draft}
-            onChange={(e) => {
-              setDraft(e.target.value)
-              if (e.target.value) thread.notifyTyping()
-            }}
-            onKeyDown={onKeyDown}
-            rows={1}
-            maxLength={MAX_CHARS}
-            placeholder={resolved ? 'Reply to reopen this conversation…' : 'Type your message…'}
-            aria-label='Message'
-            className='max-h-32 min-h-6 flex-1 resize-none bg-transparent text-sm text-black outline-none [field-sizing:content] placeholder:text-placeholder'
-          />
-          <button
-            type='submit'
-            aria-label='Send'
-            disabled={!draft.trim()}
-            className='flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-black text-white transition-opacity disabled:cursor-default disabled:opacity-30'
-          >
-            <HugeiconsIcon icon={SentIcon} size={16} />
-          </button>
-        </div>
-        <p className='mt-1.5 text-center text-[11px] text-placeholder'>
-          Never share your password or card PIN — our team will never ask.
-        </p>
-      </form>
+        )
+      )}
     </>
   )
 }
@@ -524,9 +546,12 @@ const PersonBar = ({ name, onAsk }: { name: string; onAsk: () => Promise<void> }
 
 const Welcome = ({
   onPick,
+  onStart,
   assistantName,
 }: {
   onPick: (topic: string) => void
+  /** Set when the menu bot answers first: one button instead of topics. */
+  onStart?: () => void
   /** Set when the AI assistant will answer first. */
   assistantName: string | null
 }) => (
@@ -537,7 +562,9 @@ const Welcome = ({
     <div>
       <p className='text-base font-semibold text-black'>Hi there 👋</p>
       <p className='mt-1 text-sm text-neutral-10'>
-        How can we help? Pick a topic or type your question below.
+        {onStart
+          ? 'Start a chat to get quick answers or talk to our support team.'
+          : 'How can we help? Pick a topic or type your question below.'}
       </p>
       {assistantName && (
         <p className='mt-2 text-xs text-neutral-10'>
@@ -546,18 +573,28 @@ const Welcome = ({
         </p>
       )}
     </div>
-    <div className='flex w-full flex-col gap-2'>
-      {QUICK_TOPICS.map((topic) => (
-        <button
-          key={topic}
-          type='button'
-          onClick={() => onPick(topic)}
-          className='cursor-pointer rounded-xl border border-border px-4 py-2.5 text-left text-sm text-black hover:bg-hover'
-        >
-          {topic}
-        </button>
-      ))}
-    </div>
+    {onStart ? (
+      <button
+        type='button'
+        onClick={onStart}
+        className='w-full cursor-pointer rounded-full bg-black py-3 text-sm font-semibold text-white'
+      >
+        Chat with us
+      </button>
+    ) : (
+      <div className='flex w-full flex-col gap-2'>
+        {QUICK_TOPICS.map((topic) => (
+          <button
+            key={topic}
+            type='button'
+            onClick={() => onPick(topic)}
+            className='cursor-pointer rounded-xl border border-border px-4 py-2.5 text-left text-sm text-black hover:bg-hover'
+          >
+            {topic}
+          </button>
+        ))}
+      </div>
+    )}
   </div>
 )
 
@@ -565,10 +602,20 @@ const MessageRow = ({
   message,
   previous,
   onRetry,
+  menuBot,
+  options,
+  optionsDisabled,
+  onOption,
 }: {
   message: DisplayMessage
   previous: DisplayMessage | undefined
   onRetry: () => void
+  /** An ASSISTANT message here is from the menu bot, not the AI. */
+  menuBot: boolean
+  /** Buttons to show under it. */
+  options?: ChatOption[] | null
+  optionsDisabled: boolean
+  onOption: (option: ChatOption) => void
 }) => {
   const newDay =
     !previous ||
@@ -593,7 +640,7 @@ const MessageRow = ({
   }
 
   const mine = message.sender === 'USER'
-  const ai = message.sender === 'ASSISTANT'
+  const ai = message.sender === 'ASSISTANT' && !menuBot
   return (
     <>
       {newDay && <DayDivider iso={message.createdAt} />}
@@ -634,6 +681,21 @@ const MessageRow = ({
           <span className='mx-1 mt-0.5 text-[10px] text-placeholder'>
             {message.pending ? 'Sending…' : time(message.createdAt)}
           </span>
+        )}
+        {!!options?.length && (
+          <div className='mt-2 flex w-full max-w-[82%] flex-col gap-2'>
+            {options.map((option) => (
+              <button
+                key={option.id}
+                type='button'
+                disabled={optionsDisabled}
+                onClick={() => onOption(option)}
+                className='cursor-pointer rounded-xl border border-border px-4 py-2.5 text-left text-sm break-words text-black hover:bg-hover disabled:cursor-default disabled:opacity-50'
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
         )}
       </div>
     </>

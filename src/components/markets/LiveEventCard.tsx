@@ -18,6 +18,8 @@ import TeamLogo from './TeamLogo'
 import { useCountdown } from '../../hooks/useCountdown'
 import { useComboSlip, isSportsMarket } from '../../hooks/useComboSlip'
 import MarketMetaLine from './MarketMetaLine'
+import { OpponentBadges } from '../bets/BetKindBadge'
+import { hidesOpponents, opponentKinds } from '../../utils/betKind'
 import { shortOutcomeLabel, teamsFromTitle } from '../../utils/teamNames'
 import { useOddsFormat } from '../../hooks/useOddsFormat'
 import type { UiEvent, UiMarket, UiOutcome } from '../../types/market.types'
@@ -76,6 +78,9 @@ const MultiChoiceCard = ({
           {stripCategoryPrefix(event.title, event.category)}
         </span>
       </Link>
+      {isSportsMarket(event) && !hidesOpponents(event) && (
+        <OpponentBadges kinds={opponentKinds(event.markets)} />
+      )}
 
       <div className='flex flex-col gap-2'>
         {choices.map((m) => (
@@ -246,6 +251,10 @@ const LiveEventCard = ({
               event.category,
             )}
         </button>
+      )}
+
+      {isSportsMarket(market) && !live && !hidesOpponents(event) && (
+        <OpponentBadges kinds={opponentKinds(event.markets)} />
       )}
 
       {event.liveState ? (
