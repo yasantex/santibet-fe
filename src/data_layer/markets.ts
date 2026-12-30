@@ -570,6 +570,23 @@ export const useLobbyCategories = () =>
     refetchOnWindowFocus: true,
   })
 
+/**
+ * Slug of an event's top-level category: "sports-basketball" → "sports". The
+ * API files a game under its subcategory. Pass the category list when you have
+ * it: without it, a parent with a dash of its own ("climate-science") is cut
+ * short.
+ */
+export const topCategoryOf = (
+  e: Pick<UiEvent, 'category' | 'categorySlug'>,
+  categories: LobbyCategory[] = [],
+): string => {
+  const slug = (e.categorySlug ?? e.category).toLowerCase()
+  const known = categories.find((c) => c.slug.toLowerCase() === slug)
+  return known
+    ? (known.parentSlug?.toLowerCase() ?? slug)
+    : slug.split('-')[0]
+}
+
 /** Events per page on the home grid; search suggestions read the same list. */
 export const HOME_EVENTS_LIMIT = 60
 
@@ -690,7 +707,7 @@ export const useLiveBets = (
       betType ?? 'all',
     )
     return category
-      ? all.filter((e) => e.category.toLowerCase() === category.toLowerCase())
+      ? all.filter((e) => topCategoryOf(e) === category.toLowerCase())
       : all
   }, [live.data, crypto.data, wantsCrypto, category, betType])
 
