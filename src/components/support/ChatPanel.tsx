@@ -32,6 +32,10 @@ import SupportHome from './SupportHome'
 
 const MAX_CHARS = 4000
 
+/** AI replies before "Talk to a person" shows, until the backend judges it
+ *  (`canAskForPerson`). */
+const AI_REPLIES_BEFORE_PERSON = 3
+
 const QUICK_TOPICS = [
   'My deposit hasn’t arrived',
   'I need help with a withdrawal',
@@ -328,6 +332,14 @@ const ThreadView = ({
 
   const resolved = conversation?.status === 'RESOLVED'
   const aiActive = !botActive && conversation?.assistantState === 'ACTIVE'
+  const aiReplies = messages.filter(
+    (m) =>
+      m.sender === 'ASSISTANT' &&
+      // The menu bot's messages are ASSISTANT ones too.
+      (!conversation?.menuBotState || m.agentName === conversation.assistantName),
+  ).length
+  const canAskForPerson =
+    conversation?.canAskForPerson ?? aiReplies >= AI_REPLIES_BEFORE_PERSON
   const subtitle = conversation
     ? `${conversation.ticketNumber} · ${
         botActive
@@ -443,6 +455,7 @@ const ThreadView = ({
       {aiActive && !resolved && conversation && (
         <PersonBar
           name={conversation.assistantName}
+          canAsk={canAskForPerson}
           onAsk={async () => {
             setSendError('')
             try {
@@ -516,8 +529,17 @@ const ThreadView = ({
   )
 }
 
-/** While the AI assistant is answering: who the player is talking to, and the way to a person. */
-const PersonBar = ({ name, onAsk }: { name: string; onAsk: () => Promise<void> }) => {
+/** While the AI assistant is answering: who the player is talking to and, once
+ *  it has tried, the way to a person. */
+const PersonBar = ({
+  name,
+  canAsk,
+  onAsk,
+}: {
+  name: string
+  canAsk: boolean
+  onAsk: () => Promise<void>
+}) => {
   const [asking, setAsking] = useState(false)
   return (
     <div className='flex items-center gap-2 border-t border-border bg-card/40 px-4 py-2 text-xs text-neutral-10'>
@@ -525,21 +547,23 @@ const PersonBar = ({ name, onAsk }: { name: string; onAsk: () => Promise<void> }
       <span className='min-w-0 flex-1 truncate'>
         You’re chatting with {name}, our AI assistant
       </span>
-      <button
-        type='button'
-        disabled={asking}
-        onClick={async () => {
-          setAsking(true)
-          try {
-            await onAsk()
-          } finally {
-            setAsking(false)
-          }
-        }}
-        className='shrink-0 cursor-pointer font-semibold text-black underline underline-offset-2 disabled:opacity-50'
-      >
-        {asking ? 'Connecting…' : 'Talk to a person'}
-      </button>
+      {canAsk && (
+        <button
+          type='button'
+          disabled={asking}
+          onClick={async () => {
+            setAsking(true)
+            try {
+              await onAsk()
+            } finally {
+              setAsking(false)
+            }
+          }}
+          className='shrink-0 cursor-pointer font-semibold text-black underline underline-offset-2 disabled:opacity-50'
+        >
+          {asking ? 'Connecting…' : 'Talk to a person'}
+        </button>
+      )}
     </div>
   )
 }
@@ -569,7 +593,7 @@ const Welcome = ({
       {assistantName && (
         <p className='mt-2 text-xs text-neutral-10'>
           {assistantName}, our AI assistant, answers straight away and can check
-          your account. You can ask for a person at any time.
+          your account. If it can’t sort it out, it brings in our team.
         </p>
       )}
     </div>

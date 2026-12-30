@@ -10,6 +10,8 @@ import {
 import { Button } from '../globals/Button'
 import { useQueryClient } from '@tanstack/react-query'
 import {
+  LIVE_PICK_ERRORS,
+  LIVE_PICK_WAIT_MS,
   REFRESH_ON_PICK_ERROR,
   TOURNAMENTS_KEY,
   formatCredits,
@@ -24,12 +26,17 @@ import type {
   TournamentQuestion,
 } from '../../types/tournament.types'
 import { showSuccessToast, showWarningToast } from '../../utils/toastUtils'
+import { LiveBadge } from '../markets/LiveBits'
+import useSecondsLeft from '../../hooks/useSecondsLeft'
 import useCountdown from './useCountdown'
 
 const QUICK = [10, 25, 50, 100]
 
 const chance = (o: QuestionOutcome) =>
   o.price != null ? `${Math.round(o.price * 100)}%` : null
+
+/** When a live pick sent now should be placed. */
+const liveWaitEnd = () => Date.now() + LIVE_PICK_WAIT_MS
 
 /** The player's pick on a question, in any state. */
 const MyPick = ({ q }: { q: TournamentQuestion }) => {
@@ -91,18 +98,26 @@ const QuestionCard = ({
   const [pickId, setPickId] = useState<string | null>(null)
   const [stake, setStake] = useState('')
   const [error, setError] = useState('')
+  // A pick on a match in play waits before it's placed.
+  const [placingUntil, setPlacingUntil] = useState<number | null>(null)
+  const placingSecs = useSecondsLeft(placingUntil)
 
-  const open = q.status === 'OPEN' && !countdown.ended
-  const canPick = open && !q.myPick
+  const inPlay = q.status === 'OPEN' && !!q.inPlay
+  const paused = inPlay && !!q.suspended
+  // In play, it's open until the list drops it at the final whistle.
+  const open = q.status === 'OPEN' && (inPlay || !countdown.ended)
+  const canPick = open && !q.myPick && !paused
   // An outcome with no price can't be picked; if the chosen one loses its price, drop it.
-  const picked = q.outcomes.find((o) => o.id === pickId && o.price != null)
+  // Not while it's being placed: the list refreshes during a live pick's wait.
+  const picked = q.outcomes.find((o) => o.id === pickId && (o.price != null || isPending))
+  const showSlip = !!picked && (canPick || isPending)
   const stakeNum = Math.floor(Number(stake) || 0)
   const max = Math.max(0, Math.min(maxStake, balance))
   const returns = picked ? pickReturn(stakeNum, picked.price, maxPayoutMultiple) : 0
   const settled = q.status === 'SETTLED'
 
   const choose = (o: QuestionOutcome) => {
-    if (!canPick || o.price == null) return
+    if (!canPick || isPending || o.price == null) return
     if (!joined) return onJoinNeeded()
     setPickId(o.id === pickId ? null : o.id)
     setError('')
@@ -114,10 +129,15 @@ const QuestionCard = ({
       return setError(`Stake 1 to ${maxStake.toLocaleString('en-NG')} credits.`)
     }
     if (stakeNum > balance) return setError('Not enough credits.')
+    setError('')
+    if (inPlay) setPlacingUntil(liveWaitEnd())
     try {
       const res = await placePick({ questionId: q.id, outcomeId: picked.id, stake: stakeNum })
+      // In play, the odds are the ones at the end of the wait, not those on screen.
+      const at =
+        inPlay && res.priceAtPick != null ? ` at ${Math.round(res.priceAtPick * 100)}%` : ''
       showSuccessToast(
-        `Picked ${picked.label} · returns ${formatCredits(res.potentialPayout ?? returns)} if right`,
+        `Picked ${picked.label}${at} · returns ${formatCredits(res.potentialPayout ?? returns)} if right`,
       )
       setPickId(null)
       setStake('')
@@ -129,12 +149,15 @@ const QuestionCard = ({
         // The question has closed or gone: say so (this card may disappear), then refresh the list.
         showWarningToast(text)
         void qc.invalidateQueries({ queryKey: questionsKey(slug) })
+        if (LIVE_PICK_ERRORS.has(code)) return
       } else if (code === 'TOURNAMENT_NOT_RUNNING') {
         showWarningToast(text)
         void qc.invalidateQueries({ queryKey: [...TOURNAMENTS_KEY, slug] })
         void qc.invalidateQueries({ queryKey: [...TOURNAMENTS_KEY, 'list'] })
       }
       setError(text)
+    } finally {
+      setPlacingUntil(null)
     }
   }
 
@@ -150,7 +173,17 @@ const QuestionCard = ({
             <span className='min-w-0 truncate text-[11px] font-semibold uppercase tracking-wide text-neutral-10'>
               {q.category?.name}
             </span>
-            {q.status === 'OPEN' && (
+            {inPlay && (
+              <span className='flex shrink-0 items-center gap-1.5'>
+                {paused && (
+                  <span className='rounded-full bg-hover px-2.5 py-0.5 text-xs font-semibold text-neutral-10'>
+                    Paused
+                  </span>
+                )}
+                <LiveBadge />
+              </span>
+            )}
+            {q.status === 'OPEN' && !inPlay && (
               <span
                 className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
                   countdown.ended ? 'bg-error-bg text-error' : 'bg-hover text-black'
@@ -181,7 +214,7 @@ const QuestionCard = ({
           const won = settled && o.id === q.winningOutcomeId
           // No price right now: that answer is off and shows no odds.
           const unpriced = canPick && o.price == null
-          const selectable = canPick && !unpriced
+          const selectable = canPick && !unpriced && !isPending
           return (
             <button
               key={o.id}
@@ -195,7 +228,7 @@ const QuestionCard = ({
                     ? 'border-black bg-hover'
                     : 'border-border'
               } ${selectable ? 'cursor-pointer hover:border-neutral-10/50' : 'cursor-default'} ${
-                (settled && !won) || unpriced ? 'opacity-50' : ''
+                (settled && !won) || unpriced || (paused && !active) ? 'opacity-50' : ''
               }`}
             >
               <span className='flex w-full items-center justify-center gap-1 text-sm font-bold text-black'>
@@ -215,14 +248,14 @@ const QuestionCard = ({
       </div>
 
       <div className='flex flex-col gap-4'>
-        {picked && canPick && max < 1 && (
+        {showSlip && !isPending && max < 1 && (
           <p className='rounded-xl bg-hover p-3 text-xs text-neutral-10'>
             You’re out of credits. A free top-up is on its way. See when at the top
             of the page.
           </p>
         )}
 
-        {picked && canPick && max >= 1 && (
+        {showSlip && (isPending || max >= 1) && (
           <div className='flex flex-col gap-2.5 rounded-xl bg-hover p-3'>
             <div className='flex items-center gap-2'>
               <input
@@ -230,6 +263,7 @@ const QuestionCard = ({
                 aria-label='Stake in credits'
                 placeholder={`Stake 1–${max.toLocaleString('en-NG')}`}
                 value={stake}
+                disabled={isPending}
                 onChange={(e) => {
                   setStake(e.target.value.replace(/\D/g, ''))
                   setError('')
@@ -243,6 +277,7 @@ const QuestionCard = ({
                 <button
                   key={`${n}-${i}`}
                   type='button'
+                  disabled={isPending}
                   onClick={() => {
                     setStake(String(n))
                     setError('')
@@ -266,13 +301,19 @@ const QuestionCard = ({
               type='button'
               variation='primary'
               size='medium'
-              text='Confirm pick'
-              loading={isPending}
+              text={
+                inPlay && isPending
+                  ? `Placing your pick…${placingSecs ? ` ${placingSecs}s` : ''}`
+                  : 'Confirm pick'
+              }
+              loading={isPending && !placingSecs}
               disabled={isPending || stakeNum < 1}
               onClick={() => void confirm()}
             />
             <p className='text-center text-[11px] text-neutral-10'>
-              One pick per question. It can’t be changed.
+              {inPlay
+                ? 'One pick per question. It can’t be changed, and takes the live odds at the end of a short wait.'
+                : 'One pick per question. It can’t be changed.'}
             </p>
           </div>
         )}
@@ -286,6 +327,8 @@ const QuestionCard = ({
             <span className='flex items-center gap-1 text-neutral-10'>
               <HugeiconsIcon icon={Cancel01Icon} size={13} /> You didn’t pick
             </span>
+          ) : paused && !q.myPick ? (
+            <span className='text-neutral-10'>Picks paused</span>
           ) : canPick && !picked ? (
             <span className='text-neutral-10'>No pick yet</span>
           ) : (

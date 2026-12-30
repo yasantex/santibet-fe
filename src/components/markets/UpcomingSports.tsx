@@ -9,12 +9,17 @@ import {
   topLeagueOf,
 } from '../../utils/footballLeagues'
 import { withoutMoreMarketsDuplicates } from '../../utils/marketDisplay'
+import { opponentKinds } from '../../utils/betKind'
 import type { UiEvent, UiMarket, UiOutcome } from '../../types/market.types'
 
 /** Cards in the row. */
 const UPCOMING_COUNT = 12
-/** How far ahead the row looks. */
+/** Of those, how many are kept for Peer-only games; the rest lead with
+ *  vs SantiBet ones. Either fills in when the other runs short. */
+const PEER_COUNT = 4
+/** How far ahead the row looks. vs SantiBet games are fewer, so further. */
 const HORIZON_DAYS = 7
+const HOUSE_HORIZON_DAYS = 14
 const DAY = 86_400_000
 const FOOTBALL = 'Football'
 /** The sports most players follow lead the chips, in this order, when they have games. */
@@ -32,6 +37,10 @@ const TOP_LEAGUES_FEED: EventQueryParams = {
   ...SPORTS_FEED,
   league: TOP_LEAGUES.map((l) => l.slug).join(','),
 }
+// The soonest games are nearly all Peer-only, so vs SantiBet ones are asked for too.
+const HOUSE_FEED: EventQueryParams = { ...SPORTS_FEED, betType: 'house' }
+
+const isVsSantiBet = (e: UiEvent) => opponentKinds(e.markets).includes('HOUSE')
 
 /** Sports markets close at kickoff, so closeTime is the start time. */
 const kickoffOf = (e: UiEvent) =>
@@ -67,8 +76,8 @@ const Chip = ({
 )
 
 /**
- * Home page "Upcoming": sports games kicking off in the next week that aren't
- * live yet. Chips filter by sport (football, basketball and tennis first);
+ * Home page "Upcoming": sports games kicking off soon that aren't live yet,
+ * mostly vs SantiBet ones, which come first, then some Peer-only. Chips filter by sport (football, basketball and tennis first);
  * football then splits by league, the top leagues first in the Sports page's
  * order. Each day's games lead with the top leagues, then by kickoff.
  */
@@ -87,22 +96,30 @@ const UpcomingSports = ({
 }) => {
   const sportsFeed = useEvents(SPORTS_FEED)
   const topLeaguesFeed = useEvents(TOP_LEAGUES_FEED)
+  const houseFeed = useEvents(HOUSE_FEED)
   const [sport, setSport] = useState<string | null>(null)
   const [league, setLeague] = useState<string | null>(null)
 
   // "Now" is when the feeds last refreshed (every 30s), so games that kick
   // off drop out on the next refresh, and render stays pure.
-  const now = Math.max(sportsFeed.dataUpdatedAt, topLeaguesFeed.dataUpdatedAt)
+  const now = Math.max(
+    sportsFeed.dataUpdatedAt,
+    topLeaguesFeed.dataUpdatedAt,
+    houseFeed.dataUpdatedAt,
+  )
 
-  // Every upcoming game, deduped across the two feeds.
+  // Every upcoming game, deduped across the feeds.
   const upcoming = useMemo(() => {
-    const until = startOfDay(now) + HORIZON_DAYS * DAY
+    const today = startOfDay(now)
     const byId = new Map<string, UiEvent>()
     for (const e of [
+      ...(houseFeed.data?.events ?? []),
       ...(topLeaguesFeed.data?.events ?? []),
       ...(sportsFeed.data?.events ?? []),
     ]) {
       const kickoff = kickoffOf(e)
+      const until =
+        today + (isVsSantiBet(e) ? HOUSE_HORIZON_DAYS : HORIZON_DAYS) * DAY
       if (
         byId.has(e.id) ||
         e.live ||
@@ -115,7 +132,7 @@ const UpcomingSports = ({
     }
     // A match's "More Markets" event isn't another match.
     return withoutMoreMarketsDuplicates([...byId.values()])
-  }, [sportsFeed.data, topLeaguesFeed.data, liveEventIds, now])
+  }, [houseFeed.data, sportsFeed.data, topLeaguesFeed.data, liveEventIds, now])
 
   const topLeagues = useMemo(
     () => orderedTopLeagues(upcoming.flatMap((e) => e.markets)),
@@ -172,7 +189,7 @@ const UpcomingSports = ({
       const i = top ? topLeagues.indexOf(top) : -1
       return i < 0 ? topLeagues.length : i
     }
-    return upcoming
+    const sorted = upcoming
       .filter(
         (e) =>
           (!pickedSport || sportOf(e) === pickedSport) &&
@@ -184,10 +201,15 @@ const UpcomingSports = ({
           leagueRank(a) - leagueRank(b) ||
           kickoffOf(a) - kickoffOf(b),
       )
-      .slice(0, UPCOMING_COUNT)
+    const house = sorted.filter(isVsSantiBet)
+    const peer = sorted.filter((e) => !isVsSantiBet(e))
+    const houseCount = UPCOMING_COUNT - Math.min(peer.length, PEER_COUNT)
+    return [...house.slice(0, houseCount), ...peer].slice(0, UPCOMING_COUNT)
   }, [upcoming, pickedSport, pickedLeague, sportOf, topLeagues])
 
-  const loading = sportsFeed.isLoading && topLeaguesFeed.isLoading
+  // Waits for the vs SantiBet games, so the row doesn't reorder as they arrive.
+  const loading =
+    houseFeed.isLoading || (sportsFeed.isLoading && topLeaguesFeed.isLoading)
   if (!loading && upcoming.length === 0) return null
 
   const seeAll = pickedLeague

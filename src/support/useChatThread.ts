@@ -179,6 +179,9 @@ export function useChatThread({
                   status: event.status,
                   ...(event.assistantState ? { assistantState: event.assistantState } : {}),
                   ...(event.menuBotState !== undefined ? { menuBotState: event.menuBotState } : {}),
+                  ...(event.canAskForPerson !== undefined
+                    ? { canAskForPerson: event.canAskForPerson }
+                    : {}),
                 }
               : c,
           )
