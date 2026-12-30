@@ -35,6 +35,9 @@ export interface ChatConversation {
   /** The AI assistant's display name, e.g. "Santi". */
   assistantName: string
   menuBotState?: MenuBotState | null
+  /** The AI has run out of ways to help, so the player may ask for a person.
+   *  Missing on a backend that doesn't judge it yet. */
+  canAskForPerson?: boolean
   lastMessageAt: string
   lastMessagePreview: string | null
   lastMessageSender: MessageSender | null
@@ -132,6 +135,7 @@ export interface SupportConversationStreamEvent {
   status: ConversationStatus
   assistantState?: AssistantState
   menuBotState?: MenuBotState | null
+  canAskForPerson?: boolean
   at: string
 }
 

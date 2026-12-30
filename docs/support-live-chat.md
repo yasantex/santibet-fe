@@ -33,7 +33,10 @@ When the backend's `support-assistant` flag is on, new chats are answered by
 the AI assistant first (`GET /support/chat` → `assistant: { enabled, name }`).
 Its messages have `sender: "ASSISTANT"` and show an "AI assistant" tag; while
 a chat's `assistantState` is `ACTIVE` the panel shows "You're chatting with
-Santi… Talk to a person" (`POST /support/chat/conversations/:id/handoff`).
+Santi…". "Talk to a person" (`POST /support/chat/conversations/:id/handoff`)
+joins it once the conversation's `canAskForPerson` is true. Until the backend
+sends that, it shows after 3 AI replies. See
+`SUPPORT_AI_HANDOFF_BACKEND_REQUEST_2026-12-30.md`.
 `support_conversation` stream events carry the new `assistantState`, so the bar
 disappears the moment a person takes over.
 
