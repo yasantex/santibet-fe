@@ -245,8 +245,18 @@ export const tournamentError = (err: unknown) => {
   }
 }
 
+/** How long a pick on a match in play waits before it's placed (`house.live-delay-seconds`). */
+export const LIVE_PICK_WAIT_MS = 8_000
+
+/** A match in play that paused or changed: nothing for the player to correct. */
+export const LIVE_PICK_ERRORS = new Set(['QUESTION_SUSPENDED', 'LIVE_PICK_REFUSED'])
+
 /** Pick refusals after which the questions list is out of date and should be refreshed. */
-export const REFRESH_ON_PICK_ERROR = new Set(['QUESTION_LOCKED', 'QUESTION_NOT_FOUND'])
+export const REFRESH_ON_PICK_ERROR = new Set([
+  'QUESTION_LOCKED',
+  'QUESTION_NOT_FOUND',
+  ...LIVE_PICK_ERRORS,
+])
 
 /** Player-facing wording for pick refusals. `fallbackMax` is used if the error has no `max`. */
 export const pickErrorText = (err: unknown, fallbackMax?: number): string => {
@@ -263,6 +273,10 @@ export const pickErrorText = (err: unknown, fallbackMax?: number): string => {
       return 'This question has closed.'
     case 'QUESTION_NOT_FOUND':
       return 'This question is no longer available.'
+    case 'QUESTION_SUSPENDED':
+      return 'This match is paused for a moment. Try again shortly.'
+    case 'LIVE_PICK_REFUSED':
+      return 'The match changed while your pick was waiting. No credits were taken.'
     case 'TOURNAMENT_NOT_RUNNING':
       return 'This tournament has ended.'
     case 'ALREADY_PICKED':

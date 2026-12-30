@@ -117,7 +117,12 @@ export interface TournamentQuestion {
   title: string
   status: QuestionStatus
   opensAt: string
+  /** For a match in play, only the latest it could run to: don't count down to it. */
   locksAt: string
+  /** A match being played. Missing on a backend without live matches. */
+  inPlay?: boolean
+  /** In play but paused (goal, red card, VAR…): show it, answers off. */
+  suspended?: boolean
   /** The market's category, or null. */
   category: { id: string; name: string } | null
   outcomes: QuestionOutcome[]
@@ -151,6 +156,7 @@ export interface TournamentPickRow {
   outcomeId: string
   outcomeLabel: string
   stake: number
+  /** For a match in play, the price once the wait is over. */
   priceAtPick: number
   potentialPayout: number
   status: PickStatus

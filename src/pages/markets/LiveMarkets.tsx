@@ -10,7 +10,9 @@ import { MarketCardSkeleton } from '../../components/globals/ReusedText'
 import {
   eventIntervalSeconds,
   LIVE_INTERVALS,
+  topCategoryOf,
   useLiveBets,
+  useLobbyCategories,
 } from '../../data_layer/markets'
 import { formatCompact } from '../../utils/functions'
 import { marketHref, marketSport } from '../../utils/marketDisplay'
@@ -49,8 +51,12 @@ const eventCoin = (e: UiEvent): string | null => {
 }
 
 /** Sidebar child of a category: the sport for live sports, the coin for
- *  crypto rounds. */
-const eventSub = (e: UiEvent) => eventSport(e) ?? eventCoin(e)
+ *  crypto rounds, else the event's subcategory ("Tennis", "Dota 2"). `top` is
+ *  its top-level category. */
+const eventSub = (e: UiEvent, top: string) =>
+  eventSport(e) ??
+  eventCoin(e) ??
+  ((e.categorySlug ?? e.category).toLowerCase() !== top ? e.category : null)
 
 type LiveSub = { value: string; count: number }
 
@@ -69,6 +75,7 @@ const LiveMarkets = () => {
     limit: 40,
     betType,
   })
+  const { data: categories } = useLobbyCategories()
 
   // Sub-navigation lives in the URL (?category=crypto&sub=Bitcoin,
   // ?category=sports&sub=Football, &interval=300) so it survives refresh and
@@ -108,15 +115,20 @@ const LiveMarkets = () => {
       LIVE_CATEGORIES.map((c) => [c.key, { label: c.label, events: [] }]),
     )
     for (const e of allEvents) {
-      const key = e.category.toLowerCase()
-      const entry = byCategory.get(key) ?? { label: e.category, events: [] }
+      const key = topCategoryOf(e, categories)
+      const entry = byCategory.get(key) ?? {
+        label:
+          categories?.find((c) => c.slug.toLowerCase() === key)?.name ??
+          key.charAt(0).toUpperCase() + key.slice(1),
+        events: [],
+      }
       entry.events.push(e)
       byCategory.set(key, entry)
     }
     return [...byCategory.entries()].map(([key, { label, events }]) => {
       const counts = new Map<string, number>()
       for (const e of events) {
-        const sub = eventSub(e)
+        const sub = eventSub(e, key)
         if (sub) counts.set(sub, (counts.get(sub) ?? 0) + 1)
       }
       const subs: LiveSub[] = [...counts.entries()]
@@ -124,7 +136,7 @@ const LiveMarkets = () => {
         .map(([value, count]) => ({ value, count }))
       return { key, label, count: events.length, subs }
     })
-  }, [allEvents])
+  }, [allEvents, categories])
 
   const activeGroup = groups.find((g) => g.key === categoryFilter) ?? null
   // Round-length chips (5 mins / 15 mins / 1 hour) only apply to the rolling
@@ -135,9 +147,9 @@ const LiveMarkets = () => {
   const events = useMemo<UiEvent[]>(
     () =>
       allEvents.filter((e) => {
-        if (categoryFilter && e.category.toLowerCase() !== categoryFilter)
-          return false
-        if (subFilter && eventSub(e) !== subFilter) return false
+        const top = topCategoryOf(e, categories)
+        if (categoryFilter && top !== categoryFilter) return false
+        if (subFilter && eventSub(e, top) !== subFilter) return false
         if (
           showIntervals &&
           intervalFilter &&
@@ -146,7 +158,7 @@ const LiveMarkets = () => {
           return false
         return true
       }),
-    [allEvents, categoryFilter, subFilter, showIntervals, intervalFilter],
+    [allEvents, categories, categoryFilter, subFilter, showIntervals, intervalFilter],
   )
 
   const goToMarket = (m: UiMarket) => navigate(marketHref(m))
