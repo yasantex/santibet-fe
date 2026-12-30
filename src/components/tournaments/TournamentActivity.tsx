@@ -16,6 +16,7 @@ import type {
   PickStatus,
   QuestionTab,
   TournamentDetail,
+  TournamentQuestion,
 } from '../../types/tournament.types'
 import { formatDate } from '../../utils/functions'
 
@@ -68,6 +69,27 @@ const Questions = ({
   // "Other" (id null) can't be filtered, so it isn't a chip.
   const chips = tab === 'open' && !ended ? categories.filter((c) => c.id != null) : []
 
+  // Matches being played, which the API lists first, get their own section.
+  const live = tab === 'open' ? questions.filter((q) => q.inPlay) : []
+  const rest = live.length ? questions.filter((q) => !q.inPlay) : questions
+  const grid = (list: TournamentQuestion[]) => (
+    <div className='grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3'>
+      {list.map((q) => (
+        <QuestionCard
+          // A question's id changes after the first pick on its market; marketId doesn't.
+          key={q.marketId || q.id}
+          q={q}
+          slug={t.slug}
+          joined={t.me.joined}
+          balance={t.me.balance ?? 0}
+          maxStake={t.rules.maxStake}
+          maxPayoutMultiple={t.rules.maxPayoutMultiple}
+          onJoinNeeded={onJoinNeeded}
+        />
+      ))}
+    </div>
+  )
+
   const emptyText =
     tab === 'open' && ended
       ? 'This tournament has ended.'
@@ -119,21 +141,20 @@ const Questions = ({
       ) : !questions.length ? (
         <Empty text={emptyText} />
       ) : (
-        <div className='grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3'>
-          {questions.map((q) => (
-            <QuestionCard
-              // A question's id changes after the first pick on its market; marketId doesn't.
-              key={q.marketId || q.id}
-              q={q}
-              slug={t.slug}
-              joined={t.me.joined}
-              balance={t.me.balance ?? 0}
-              maxStake={t.rules.maxStake}
-              maxPayoutMultiple={t.rules.maxPayoutMultiple}
-              onJoinNeeded={onJoinNeeded}
-            />
-          ))}
-        </div>
+        <>
+          {live.length > 0 && (
+            <section className='flex flex-col gap-3' aria-labelledby='live-questions'>
+              <h2 id='live-questions' className='text-sm font-semibold text-black uppercase'>
+                Live
+              </h2>
+              {grid(live)}
+            </section>
+          )}
+          {live.length > 0 && rest.length > 0 && (
+            <h2 className='text-sm font-semibold text-black uppercase'>More questions</h2>
+          )}
+          {rest.length > 0 && grid(rest)}
+        </>
       )}
       {/* More on a tap, not on scroll: a long tournament would otherwise be
           an endless list, with the footer always out of reach. */}
