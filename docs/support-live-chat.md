@@ -34,9 +34,15 @@ the AI assistant first (`GET /support/chat` → `assistant: { enabled, name }`).
 Its messages have `sender: "ASSISTANT"` and show an "AI assistant" tag; while
 a chat's `assistantState` is `ACTIVE` the panel shows "You're chatting with
 Santi…". "Talk to a person" (`POST /support/chat/conversations/:id/handoff`)
-joins it once the conversation's `canAskForPerson` is true. Until the backend
-sends that, it shows after 3 AI replies. See
-`SUPPORT_AI_HANDOFF_BACKEND_REQUEST_2026-12-30.md`.
+joins it once the conversation's `canAskForPerson` is true (backend PR #495):
+the AI offers a person, or the back-office setting
+`support-assistant.person-after-replies` (3) is reached. On a backend that
+doesn't send the field, the panel counts 3 AI replies itself. With the
+`support-handoff-waits-for-ai` switch on, asking too early returns
+`409 ASSISTANT_STILL_HELPING`: the panel says the AI is still helping and hides
+the button. Turn that switch on only once the app version that reads
+`canAskForPerson` is live.
+See `SUPPORT_AI_HANDOFF_BACKEND_REQUEST_2026-12-30.md`.
 `support_conversation` stream events carry the new `assistantState`, so the bar
 disappears the moment a person takes over.
 

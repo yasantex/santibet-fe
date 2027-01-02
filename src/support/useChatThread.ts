@@ -47,6 +47,11 @@ const errorMessage = (error: unknown) =>
     ? error.response.data.message
     : 'Message not sent. Tap to retry.'
 
+/** The backend kept the chat with the AI: it isn't out of ways to help yet. */
+const isStillHelping = (error: unknown) =>
+  isAxiosError(error) &&
+  error.response?.data?.code === 'ASSISTANT_STILL_HELPING'
+
 /**
  * One conversation on screen: loads it, merges live pushes, sends with
  * optimistic bubbles (retry-safe via clientMessageId), marks replies read while
@@ -311,14 +316,22 @@ export function useChatThread({
     [deliver],
   )
 
-  /** "Talk to a person": the assistant steps aside and the team is alerted. */
+  /** "Talk to a person": the assistant steps aside and the team is alerted.
+   *  False when the backend says the assistant should keep helping. */
   const askForPerson = useCallback(async () => {
     const id = idRef.current
-    if (!id) return
-    const updated = await requestHuman(id)
-    setConversation(updated)
+    if (!id) return true
+    try {
+      setConversation(await requestHuman(id))
+    } catch (error) {
+      if (!isStillHelping(error)) throw error
+      setConversation((c) => (c ? { ...c, canAskForPerson: false } : c))
+      await refresh().catch(() => {})
+      return false
+    }
     setTypingAgent(null)
     await refresh().catch(() => {})
+    return true
   }, [refresh])
 
   const notifyTyping = useCallback(() => {

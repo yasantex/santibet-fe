@@ -32,8 +32,8 @@ import SupportHome from './SupportHome'
 
 const MAX_CHARS = 4000
 
-/** AI replies before "Talk to a person" shows, until the backend judges it
- *  (`canAskForPerson`). */
+/** AI replies before "Talk to a person" shows, on a backend that doesn't send
+ *  `canAskForPerson`. */
 const AI_REPLIES_BEFORE_PERSON = 3
 
 const QUICK_TOPICS = [
@@ -459,7 +459,11 @@ const ThreadView = ({
           onAsk={async () => {
             setSendError('')
             try {
-              await thread.askForPerson()
+              if (!(await thread.askForPerson())) {
+                setSendError(
+                  `${conversation.assistantName} is still helping you. Tell it what you need first.`,
+                )
+              }
             } catch {
               setSendError('Couldn’t reach the team just now. Please try again.')
             }
